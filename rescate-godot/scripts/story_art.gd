@@ -75,6 +75,7 @@ static func draw_scene(img: Image, scene: String, t: float, S: Dictionary) -> vo
 	var width := img.get_width()
 	var height := img.get_height()
 	var center := width / 2.0
+	var right_offset := mini(0, width - W)
 	match scene:
 		"night", "title":
 			var ox := 120.0 if scene == "night" else 44.0
@@ -110,13 +111,14 @@ static func draw_scene(img: Image, scene: String, t: float, S: Dictionary) -> vo
 			hills(img, 190, 24, 40, 0, "#1a0408" if not flash else "#3a2a40")
 			# the cliff and the Baron holding the acorn, as a silhouette
 			var cl := "#0a0204" if not flash else "#2a1a30"
-			R(img, 220, 150, width - 220, height - 150, cl); R(img, 240, 138, 140, 14, cl); R(img, 262, 128, 100, 12, cl)
-			put(img, big(S, "bb_baron1", 2, "#050102" if not flash else "#1a0a20"), 266, 48)
-			acorn(img, 344, 64, t * 2.0, 0.7)
+			R(img, 220 + right_offset, 150, width - 220 - right_offset, height - 150, cl)
+			R(img, 240 + right_offset, 138, 140, 14, cl); R(img, 262 + right_offset, 128, 100, 12, cl)
+			put(img, big(S, "bb_baron1", 2, "#050102" if not flash else "#1a0a20"), 266 + right_offset, 48)
+			acorn(img, 344 + right_offset, 64, t * 2.0, 0.7)
 		"dawn":
 			gradient(img, "dawn", ["#24184a", "#5a2a5e", "#b0444c", "#ec7c44", "#f8b85a", "#f8e098"], 25)
-			Scenery.ell(img, 280, 176, 46, 46, "#f8e8a0")
-			Scenery.ell(img, 280, 176, 40, 40, "#fff8d0")
+			Scenery.ell(img, 280 + right_offset, 176, 46, 46, "#f8e8a0")
+			Scenery.ell(img, 280 + right_offset, 176, 40, 40, "#fff8d0")
 			hills(img, 172, 26, 45, 10, "#7a3a4e")
 			hills(img, 188, 18, 30, 80, "#4a2440")
 			R(img, 0, 170, width, height - 170, "#2a1430")
@@ -128,11 +130,11 @@ static func draw_scene(img: Image, scene: String, t: float, S: Dictionary) -> vo
 		"throne":
 			gradient(img, "throne", ["#120818", "#22102c", "#3a1840", "#5a2448", "#3a1430", "#140810"], 20)
 			for cx in [40, 120, 264, 344]:
-				Scenery.slab(img, cx - 12, 40, 24, 160, "#4a3e5a", "#6a5a7e", "#2a2236")
+				Scenery.slab(img, cx * minf(1, float(width) / W) - 12, 40, 24, 160, "#4a3e5a", "#6a5a7e", "#2a2236")
 			R(img, 0, 154, width, height - 154, "#2a2236"); R(img, 0, 154, width, 2, "#6a5a7e")
 			var shake := sin(t * 40) * 2.0 if fmod(t, 1.5) < 0.4 else 0.0
-			put(img, big(S, "bb_baron2l", 2), 220 + shake, 76)
-			acorn(img, 140, 108 + sin(t * 2) * 4, t, 0.8)
+			put(img, big(S, "bb_baron2l", 2), 220 + right_offset + shake, 76)
+			acorn(img, 140 + right_offset / 2.0, 108 + sin(t * 2) * 4, t, 0.8)
 		"ending":
 			gradient(img, "ending", ["#3c78e0", "#5ca0f8", "#8cc8ff", "#f8e0a0", "#f8c070", "#f8a860"], 0)
 			for k in 10:

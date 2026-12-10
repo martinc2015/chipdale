@@ -269,16 +269,16 @@ func _ready() -> void:
 	view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	add_child(view)
 	pause_dither = Art.make_pause_dither(W, H)
-	if OS.has_feature("web"):
-		get_window().size_changed.connect(resize_web_frame)
-		resize_web_frame()
-	S = Art.build_sprites()
-	T = Art.build_tiles()
 	var browser: JavaScriptObject
 	if OS.has_feature("web"):
 		browser = JavaScriptBridge.get_interface("window")
 		web_touch_enabled = browser.chipdaleTouchEnabled == true
 		web_phone_view = browser.chipdalePhoneView == true
+		phone_view_active = web_phone_view
+		get_window().size_changed.connect(resize_web_frame)
+		resize_web_frame()
+	S = Art.build_sprites()
+	T = Art.build_tiles()
 	synth = Synth.new()
 	synth.use_baked_music = web_touch_enabled
 	add_child(synth)
@@ -355,7 +355,8 @@ func _input(event: InputEvent) -> void:
 		# a click outside the menu panel (112,82,160x68) only unlocks/starts the
 		# menu music (browser autoplay policies); the mouse never drives the menu
 		var p := view.to_local(event.position) - Vector2(layout_offset)
-		if p.x < 112.0 or p.x > 272.0 or p.y < 82.0 or p.y > 150.0:
+		var panel_top := 90.0 if phone_view_active else 82.0
+		if p.x < 112.0 or p.x > 272.0 or p.y < panel_top or p.y > panel_top + 68.0:
 			synth.unlock_music("menu")
 
 func set_key(code, down: bool) -> void:
@@ -1867,14 +1868,19 @@ func draw_story() -> void:
 		return
 	var p: Dictionary = story[story_i]
 	var who: String = p["who"]
+	var tx := 16 if who.is_empty() else 70
+	var text_top := 10 if who.is_empty() else 18
+	var chars := 58 if who.is_empty() else 50
+	if phone_view_active:
+		chars = mini(chars, (frame_width - tx - 12) / 6)
+	var lines := wrap_text(p["text"], chars)
+	var box_height := maxi(58, text_top + lines.size() * 10 + 9) if phone_view_active else 58
 	# letterbox bars and the text box
 	Art.R(fb, 0, 0, frame_width, 18, "#000000")
-	var by := frame_height - 64.0
+	var by := frame_height - box_height - 6.0
 	Art.R(fb, 0, by - 4, frame_width, frame_height - by + 4, "#000000")
-	Art.R(fb, 6, by, frame_width - 12, 58, "#2a1c10"); Art.R(fb, 7, by + 1, frame_width - 14, 56, "#100c14")
-	Art.R(fb, 6, by, frame_width - 12, 1, "#c89040"); Art.R(fb, 6, by + 57, frame_width - 12, 1, "#7a5420")
-	var tx := 16.0
-	var chars := 58
+	Art.R(fb, 6, by, frame_width - 12, box_height, "#2a1c10"); Art.R(fb, 7, by + 1, frame_width - 14, box_height - 2, "#100c14")
+	Art.R(fb, 6, by, frame_width - 12, 1, "#c89040"); Art.R(fb, 6, by + box_height - 1, frame_width - 12, 1, "#7a5420")
 	if who != "":
 		Art.R(fb, 12, by + 4, 50, 50, "#c89040"); Art.R(fb, 13, by + 5, 48, 48, "#1c1424")
 		var key := ""
@@ -1894,17 +1900,15 @@ func draw_story() -> void:
 			var px := 37 - src.size.x / 2
 			fb.blend_rect(img, src, Vector2i(int(px), int(py)))
 		text(Story.speaker_name(who), 70, by + 6, "#f8c860", 1, 0)
-		tx = 70.0
-		chars = 50
-	var lines := wrap_text(p["text"], chars)
 	var left := int(story_chars)
 	for i in lines.size():
 		var ln: String = lines[i]
 		var visible := clampi(left, 0, ln.length())
-		text(ln.substr(0, visible), tx, by + (18 if who != "" else 10) + i * 10, "#f8f0e0", 1, 0)
+		text(ln.substr(0, visible), tx, by + text_top + i * 10, "#f8f0e0", 1, 0)
 		left -= ln.length() + 1
 	if story_chars >= p["text"].length() and int(story_t * 3) % 2 == 0:
-		Art.R(fb, frame_width - 20, by + 48, 6, 2, "#f8c860"); Art.R(fb, frame_width - 19, by + 50, 4, 1, "#f8c860"); Art.R(fb, frame_width - 18, by + 51, 2, 1, "#f8c860")
+		var arrow_y := by + box_height - 10
+		Art.R(fb, frame_width - 20, arrow_y, 6, 2, "#f8c860"); Art.R(fb, frame_width - 19, arrow_y + 2, 4, 1, "#f8c860"); Art.R(fb, frame_width - 18, arrow_y + 3, 2, 1, "#f8c860")
 	text("II saltar" if web_touch_enabled else "ESC saltar", frame_width - 8, 6, "#8a8aa0", 1, 2)
 
 # ------------------------------------------------------------------ save
@@ -1936,8 +1940,9 @@ func text(t: String, x: float, y: float, col: String, scale := 1, align := 0) ->
 	PixelFont.draw(fb, t, int(x), int(y), Art.C(col), scale, align, Color(0, 0, 0, 1))
 
 func render() -> void:
-	var close_view := web_phone_view and game != null and game.players.size() == 1 \
-		and state in ["playing", "paused", "gameover", "victory"]
+	var story_bg: String = story[story_i]["bg"] if state == "story" and not story.is_empty() else ""
+	var show_level := game != null and (story_bg == "game" or state in ["intro", "playing", "paused", "gameover", "victory"])
+	var close_view := web_phone_view and (not show_level or game.players.size() == 1)
 	if close_view != phone_view_active:
 		phone_view_active = close_view
 		resize_web_frame()
@@ -1945,10 +1950,9 @@ func render() -> void:
 			update_camera(game, 1.0)
 	ox = 0; oy = 0
 	var message_y := 50
-	var story_bg: String = story[story_i]["bg"] if state == "story" and not story.is_empty() else ""
 	if state == "story" and story_bg != "game":
 		StoryArt.draw_scene(fb, story_bg, story_t, S)
-	elif game != null and state in ["playing", "paused", "intro", "gameover", "victory", "story"]:
+	elif show_level:
 		message_y = maxi(message_y, render_game(game) + 4)
 	else:
 		render_menu_background()
@@ -2391,7 +2395,7 @@ func draw_options(items: Array, y: float, sel: int) -> void:
 
 func draw_main_menu() -> void:
 	# logo
-	var top := layout_offset.y
+	var top := layout_offset.y + (8 if phone_view_active else 0)
 	var lift := sin(clock * 2.0) * 2.0 + top
 	for d in [[2, 2], [-1, 0], [1, 0], [0, -1], [0, 1]]:
 		text("RESCATE EN EL", frame_width / 2.0 + d[0], 20 + d[1] + lift, "#1c0c08", 2, 1)
@@ -2412,16 +2416,28 @@ func draw_main_menu() -> void:
 
 func draw_level_select() -> void:
 	var top := layout_offset.y
-	draw_panel(layout_offset.x + 24, top + 24, W - 48, 160)
+	var panel_width := mini(W - 48, frame_width - 24)
+	var panel_x := (frame_width - panel_width) / 2
+	var narrow := panel_width < W - 48
+	var step := (panel_width - 16) / 5 if narrow else 60
+	var cell_width := step - 6 if narrow else 48
+	var first_x := panel_x + (panel_width - (4 * step + cell_width)) / 2
+	draw_panel(panel_x, top + 24, panel_width, 160)
 	text("SELECCION DE NIVEL", frame_width / 2.0, top + 34, "#f8d858", 1, 1)
 	for i in GameData.LEVELS.size():
-		var cx := layout_offset.x + 48 + (i % 5) * 60
+		var cx := first_x + (i % 5) * step
+		var center := cx + cell_width / 2
 		var cy := top + 56 + int(i / 5) * 56
 		var locked := i + 1 > unlocked
-		Art.R(fb, cx - 2, cy - 2, 52, 44, "#f8d858" if i == menu_sel else "#8c78d0")
-		Art.R(fb, cx, cy, 48, 40, "#2a2a3a" if locked else "#483080")
-		text("%d" % (i + 1), cx + 24, cy + 6, "#a8a8b8" if locked else "#f8f8f8", 2, 1)
-		text(SHORT_NAMES[i].substr(0, 7), cx + 24, cy + 28, "#a8a8b8" if locked else "#b8e2ff", 1, 1)
+		Art.R(fb, cx - 2, cy - 2, cell_width + 4, 44, "#f8d858" if i == menu_sel else "#8c78d0")
+		Art.R(fb, cx, cy, cell_width, 40, "#2a2a3a" if locked else "#483080")
+		text("%d" % (i + 1), center, cy + 6, "#a8a8b8" if locked else "#f8f8f8", 2, 1)
+		var label: String = SHORT_NAMES[i].substr(0, 7)
+		var color := "#a8a8b8" if locked else "#b8e2ff"
+		if narrow:
+			PixelFont.draw_mini(fb, label, center, cy + 28, Art.C(color), 1)
+		else:
+			text(label, center, cy + 28, color, 1, 1)
 	var hint := "Cruceta elegir · A jugar · B volver" if web_touch_enabled else "Flechas elegir · Z jugar · X volver"
 	text(hint, frame_width / 2.0, top + 170, "#a8a8b8", 1, 1)
 
@@ -2429,6 +2445,10 @@ func draw_intro() -> void:
 	# epic chapter card: letterbox, roman numeral, title sliding in
 	var k: float = clampf((2.6 - intro_t) / 0.5, 0.0, 1.0)
 	var e := 1.0 - pow(1.0 - k, 3.0)
+	var ch: Array = Story.CHAPTERS[mini(level_index, Story.CHAPTERS.size() - 1)]
+	if phone_view_active:
+		draw_phone_intro(ch, e)
+		return
 	fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
 	var bar := 70.0 * e
 	var top := layout_offset.y
@@ -2436,7 +2456,6 @@ func draw_intro() -> void:
 	Art.R(fb, 0, frame_height - bar, frame_width, bar, "#000000")
 	Art.R(fb, 0, top + 72, frame_width, 82, "#0a0610")
 	Art.R(fb, 0, top + 72, frame_width, 1, "#c89040"); Art.R(fb, 0, top + 153, frame_width, 1, "#c89040")
-	var ch: Array = Story.CHAPTERS[mini(level_index, Story.CHAPTERS.size() - 1)]
 	var cap := "CAPÍTULO " + Story.roman(level_index)
 	var slide := (1.0 - e) * 260.0
 	text(cap, frame_width / 2.0 - slide, top + 82, "#c89040", 1, 1)
@@ -2450,6 +2469,23 @@ func draw_intro() -> void:
 	var hint := wrap_text(game.level["hint"], 58)
 	for i in hint.size():
 		text(hint[i], frame_width / 2.0, top + H - 60 + i * 10, "#7a7a90", 1, 1)
+
+func draw_phone_intro(ch: Array, progress: float) -> void:
+	var width := mini(352, frame_width - 16)
+	var center := frame_width / 2.0
+	var chars := (width - 12) / 6
+	var lines := wrap_text(ch[1], chars)
+	var hint := wrap_text(game.level["hint"], chars)
+	var height := 39 + (lines.size() + hint.size()) * 10
+	var top := lerpf(-float(height), 46.0, progress)
+	draw_panel(center - width / 2.0, top, width, height)
+	text("CAPÍTULO " + Story.roman(level_index), center, top + 7, "#f8c860", 1, 1)
+	var scale := 2 if PixelFont.width(ch[0], 2) <= width - 12 else 1
+	text(ch[0], center, top + 17, "#f8e8c0", scale, 1)
+	for i in lines.size():
+		text(lines[i], center, top + 35 + i * 10, "#d8c8e0", 1, 1)
+	for i in hint.size():
+		text(hint[i], center, top + 35 + (lines.size() + i) * 10, "#a8a8b8", 1, 1)
 
 func draw_danger() -> void:
 	# flashing alarm band when a guardian appears
