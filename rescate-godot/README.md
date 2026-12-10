@@ -9,8 +9,8 @@ Port a Godot del juego HTML original. Mismos 10 niveles, jefes, cajas, ruta alta
 
 | | Mover | Saltar | Caja (levantar/lanzar) |
 |---|---|---|---|
-| 1 jugador | Flechas o WASD | Z / Espacio | X / 1 |
-| J1 (2 jugadores) | WASD | F | G / 1 |
+| 1 jugador | Flechas o WASD | Z / Espacio | X / 1 / . |
+| J1 (2 jugadores) | WASD | F | G / 1 / . |
 | J2 (2 jugadores) | Flechas | K | L |
 
 Abajo con una caja en mano: esconderse. Arriba + lanzar: tiro vertical. ESC o P: pausa. M: sonido. Funciona con hasta 2 mandos (A salta, B/X caja, Start pausa).

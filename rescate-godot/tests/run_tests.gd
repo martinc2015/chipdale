@@ -735,6 +735,15 @@ func key1_box_checks() -> void:
 	frames(10)
 	tap(KEY_1); frames(3)
 	check("key 1 throws crate (1P)", p.carrying == null and c.thrown, "(carrying %s thrown %s)" % [str(p.carrying), str(c.thrown)])
+	# the period key does the same grab/throw action
+	c.x = p.x + 14; c.y = p.y; c.vx = 0; c.vy = 0; c.thrown = false
+	frames(10)
+	p.dir = 1
+	tap(KEY_PERIOD)
+	check("period key picks up crate (1P)", p.carrying != null)
+	frames(10)
+	tap(KEY_PERIOD); frames(3)
+	check("period key throws crate (1P)", p.carrying == null and c.thrown, "(carrying %s thrown %s)" % [str(p.carrying), str(c.thrown)])
 	# 2 players: J1 uses 1 too
 	start(2, 0)
 	g = m.game

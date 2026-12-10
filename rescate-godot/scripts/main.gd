@@ -198,11 +198,11 @@ var just := {}
 var CONTROLS_1P := {
 	"left": [KEY_LEFT, KEY_A, "Pad0Left"], "right": [KEY_RIGHT, KEY_D, "Pad0Right"],
 	"up": [KEY_UP, KEY_W, "Pad0Up"], "down": [KEY_DOWN, KEY_S, "Pad0Down"],
-	"jump": [KEY_Z, KEY_SPACE, KEY_K, KEY_UP, KEY_0, KEY_KP_0, KEY_ENTER, KEY_KP_ENTER, "Pad0Jump"], "act": [KEY_X, KEY_1, KEY_KP_1, KEY_J, KEY_L, "Pad0Act"],
+	"jump": [KEY_Z, KEY_SPACE, KEY_K, KEY_UP, KEY_0, KEY_KP_0, KEY_ENTER, KEY_KP_ENTER, "Pad0Jump"], "act": [KEY_X, KEY_1, KEY_KP_1, KEY_PERIOD, KEY_KP_PERIOD, KEY_J, KEY_L, "Pad0Act"],
 }
 var CONTROLS_2P := [
 	{"left": [KEY_A, "Pad0Left"], "right": [KEY_D, "Pad0Right"], "up": [KEY_W, "Pad0Up"], "down": [KEY_S, "Pad0Down"],
-	 "jump": [KEY_F, KEY_0, KEY_ENTER, "Pad0Jump"], "act": [KEY_G, KEY_1, KEY_KP_1, "Pad0Act"]},
+	 "jump": [KEY_F, KEY_0, KEY_ENTER, "Pad0Jump"], "act": [KEY_G, KEY_1, KEY_KP_1, KEY_PERIOD, KEY_KP_PERIOD, "Pad0Act"]},
 	{"left": [KEY_LEFT, "Pad1Left"], "right": [KEY_RIGHT, "Pad1Right"], "up": [KEY_UP, "Pad1Up"], "down": [KEY_DOWN, "Pad1Down"],
 	 "jump": [KEY_K, KEY_UP, KEY_KP_0, KEY_KP_ENTER, "Pad1Jump"], "act": [KEY_L, "Pad1Act"]},
 ]
@@ -230,6 +230,9 @@ const SHORT_NAMES := ["Jardín", "Callejón", "Taller", "Azoteas", "Alcantarilla
 func _ready() -> void:
 	# keyboard/gamepad only: no mouse cursor and no pointer picking anywhere
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	# desktop always runs fullscreen; the web build keeps its own canvas sizing
+	if not OS.has_feature("web"):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	menu_sel = 0
 	# set on the OS window directly (Window.title adds " (DEBUG)" when run with the Godot binary),
 	# after the root window has applied its own title
@@ -2244,7 +2247,7 @@ func draw_main_menu() -> void:
 	text("LA BELLOTA DE ÁMBAR", W / 2.0, 68 + lift, "#f8e8c0", 1, 1)
 	draw_panel(112, 82, W - 224, 68)
 	draw_options(menu_items(), MENU_OPTIONS_Y, menu_sel)
-	var help := "Flechas mover · Z saltar · X/1 caja · Abajo esconderse" if num_players == 1 else "J1: WASD F G/1 · J2: Flechas K L"
+	var help := "Flechas mover · Z saltar · X/1/. caja · Abajo esconderse" if num_players == 1 else "J1: WASD F G/1/. · J2: Flechas K L"
 	text(help, W / 2.0, 156, "#c8c8d8", 1, 1)
 	text("ESC pausa · M sonido · Teclado o mando", W / 2.0, 166, "#a8a8b8", 1, 1)
 

@@ -25,8 +25,8 @@ descomprimí la carpeta entera y ejecutá el `.exe` (el `.pck` tiene que quedar 
 
 | | Mover | Saltar | Caja (levantar/lanzar) |
 |---|---|---|---|
-| 1 jugador | Flechas o WASD | Z / Espacio | X / 1 |
-| J1 (2 jugadores) | WASD | F | G / 1 |
+| 1 jugador | Flechas o WASD | Z / Espacio | X / 1 / . |
+| J1 (2 jugadores) | WASD | F | G / 1 / . |
 | J2 (2 jugadores) | Flechas | K | L |
 
 Abajo con una caja en mano: esconderse. Arriba + lanzar: tiro vertical.
@@ -63,7 +63,7 @@ tools\godot\Godot_v4.7.2-stable_win64_console.exe --headless --audio-driver Dumm
 tools\godot\Godot_v4.7.2-stable_win64_console.exe --headless --audio-driver Dummy --path rescate-godot -s tests/fuzz.gd
 ```
 
-Estado: 85 chequeos OK y fuzz sin problemas en los 10 niveles (1 y 2 jugadores).
+Estado: 87 chequeos OK y fuzz sin problemas en los 10 niveles (1 y 2 jugadores).
 
 ## Nota sobre la subida a GitHub
 
