@@ -58,7 +58,7 @@ func run() -> void:
 	shot("00-menu")
 	check("menu shows", m.state == "menu")
 	check("menu starts on JUGAR", m.menu_sel == 0 and m.menu_items()[0] == "JUGAR")
-	# mouse is disabled: pointer events must not move or activate menu rows
+	# the cursor stays visible, but pointer events must not move or activate menu rows
 	m.menu_sel = 1
 	var mm := InputEventMouseMotion.new()
 	mm.position = Vector2(192, 85)
@@ -69,6 +69,7 @@ func run() -> void:
 	mb.position = Vector2(192, 85)
 	m._input(mb)
 	check("mouse cannot drive the menu", m.menu_sel == 1 and m.state == "menu")
+	check("mouse cursor is visible (unused by game)", Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "(mode %d)" % Input.mouse_mode)
 	m.menu_sel = 0
 
 	# every level theme from the original soundtrack must render and be audible

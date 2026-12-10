@@ -228,8 +228,9 @@ const BOSS_SPECS := [
 const SHORT_NAMES := ["Jardín", "Callejón", "Taller", "Azoteas", "Alcantarilla", "Bosque", "Montaña", "Torre", "Laboratorio", "Fortaleza"]
 
 func _ready() -> void:
-	# keyboard/gamepad only: no mouse cursor and no pointer picking anywhere
-	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	# keyboard/gamepad only: the mouse cursor stays visible and free to move,
+	# but it is never used for gameplay or menu input (no pointer picking anywhere)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	# desktop always runs fullscreen; the web build keeps its own canvas sizing
 	if not OS.has_feature("web"):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -2249,7 +2250,7 @@ func draw_main_menu() -> void:
 	draw_options(menu_items(), MENU_OPTIONS_Y, menu_sel)
 	var help_lines := ["MOVER: flechas o WASD", "SALTAR: Z o Espacio", "CAJA (agarrar/tirar): X, 1 o punto", "Abajo con caja: esconderse · ESC pausa"] if num_players == 1 else ["J1: WASD mover · F saltar · G,1,. caja", "J2: flechas mover · K saltar · L caja", "CAJA: agarrar/tirar · Abajo: esconderse", "ESC pausa · M sonido · Teclado o mando"]
 	for i in help_lines.size():
-		text(help_lines[i], W / 2.0, 160 + i * 11, "#c8c8d8" if i < 3 else "#a8a8b8", 1, 1)
+		PixelFont.draw_mini(fb, help_lines[i], int(W / 2.0), 158 + i * 9, Art.C("#c8c8d8" if i < 3 else "#a8a8b8"), 1)
 
 func draw_level_select() -> void:
 	draw_panel(24, 24, W - 48, 160)
