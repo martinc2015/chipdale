@@ -6,8 +6,11 @@ Todo el arte, la música y los efectos se generan por código (no hay archivos d
 
 ## Jugar en la web
 
-La carpeta `plataformas-nes/` es el export Web de Godot. Servila con cualquier servidor estático,
-por ejemplo con GitHub Pages, o localmente:
+La carpeta `plataformas-nes/` es el export Web completo de Godot (`index.html` + `index.wasm` +
+`index.pck` + `index.js` y assets, con rutas relativas). Con **GitHub Pages** activado desde la rama
+`main` (origen: raíz del repo), el juego queda en
+**https://martinc2015.github.io/chipdale/plataformas-nes/**.
+También anda con cualquier servidor estático, por ejemplo localmente:
 
 ```
 python -m http.server 8060 --directory plataformas-nes
