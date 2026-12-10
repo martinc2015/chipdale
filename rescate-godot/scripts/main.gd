@@ -1,6 +1,6 @@
 # Rescate en el Bosque - Godot port.
-# The whole frame is painted into a 384x224 Image (like the HTML canvas) and shown with
-# nearest-neighbour scaling. That keeps the pixel look exact and lets tests run headless.
+# Frames are painted into a low-resolution Image and displayed with nearest-neighbour scaling.
+# The web framebuffer grows to fit the browser around the original 384x224 composition.
 extends Node2D
 
 const W := 384
@@ -164,6 +164,10 @@ class Game:
 var fb: Image
 var tex: ImageTexture
 var view: Sprite2D
+var frame_width := W
+var frame_height := H
+var layout_offset := Vector2i.ZERO
+var pause_dither: Image
 var S := {}
 var T := {}
 var synth: Synth
@@ -234,6 +238,8 @@ func _ready() -> void:
 	# desktop always runs fullscreen; the web build keeps its own canvas sizing
 	if not OS.has_feature("web"):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	menu_sel = 0
 	# set on the OS window directly (Window.title adds " (DEBUG)" when run with the Godot binary),
 	# after the root window has applied its own title
@@ -246,12 +252,32 @@ func _ready() -> void:
 	view.texture = tex
 	view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	add_child(view)
+	pause_dither = Art.make_pause_dither(W, H)
+	if OS.has_feature("web"):
+		get_window().size_changed.connect(resize_web_frame)
+		resize_web_frame()
 	S = Art.build_sprites()
 	T = Art.build_tiles()
 	synth = Synth.new()
 	add_child(synth)
 	load_save()
 	synth.play_music("menu")
+
+func resize_web_frame() -> void:
+	var size := Vector2(get_window().size)
+	var zoom := minf(size.x / W, size.y / H)
+	if zoom <= 0.0:
+		return
+	view.scale = Vector2(zoom, zoom)
+	var dimensions := Vector2i((size / zoom).ceil()).max(Vector2i(W, H))
+	if dimensions == fb.get_size():
+		return
+	frame_width = dimensions.x
+	frame_height = dimensions.y
+	layout_offset = (dimensions - Vector2i(W, H)) / 2
+	fb = Image.create_empty(frame_width, frame_height, false, Image.FORMAT_RGBA8)
+	tex.set_image(fb)
+	pause_dither = Art.make_pause_dither(frame_width, frame_height)
 
 func _fix_title() -> void:
 	DisplayServer.window_set_title("Rescate en el Bosque")
@@ -275,7 +301,7 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and state == "menu":
 		# a click outside the menu panel (112,82,160x68) only unlocks/starts the
 		# menu music (browser autoplay policies); the mouse never drives the menu
-		var p: Vector2 = event.position
+		var p := view.to_local(event.position) - Vector2(layout_offset)
 		if p.x < 112.0 or p.x > 272.0 or p.y < 82.0 or p.y > 150.0:
 			synth.unlock_music("menu")
 
@@ -1766,11 +1792,11 @@ func draw_story() -> void:
 	var p: Dictionary = story[story_i]
 	var who: String = p["who"]
 	# letterbox bars and the text box
-	Art.R(fb, 0, 0, W, 18, "#000000")
-	var by := H - 64.0
-	Art.R(fb, 0, by - 4, W, H - by + 4, "#000000")
-	Art.R(fb, 6, by, W - 12, 58, "#2a1c10"); Art.R(fb, 7, by + 1, W - 14, 56, "#100c14")
-	Art.R(fb, 6, by, W - 12, 1, "#c89040"); Art.R(fb, 6, by + 57, W - 12, 1, "#7a5420")
+	Art.R(fb, 0, 0, frame_width, 18, "#000000")
+	var by := frame_height - 64.0
+	Art.R(fb, 0, by - 4, frame_width, frame_height - by + 4, "#000000")
+	Art.R(fb, 6, by, frame_width - 12, 58, "#2a1c10"); Art.R(fb, 7, by + 1, frame_width - 14, 56, "#100c14")
+	Art.R(fb, 6, by, frame_width - 12, 1, "#c89040"); Art.R(fb, 6, by + 57, frame_width - 12, 1, "#7a5420")
 	var tx := 16.0
 	var chars := 58
 	if who != "":
@@ -1802,8 +1828,8 @@ func draw_story() -> void:
 		text(ln.substr(0, visible), tx, by + (18 if who != "" else 10) + i * 10, "#f8f0e0", 1, 0)
 		left -= ln.length() + 1
 	if story_chars >= p["text"].length() and int(story_t * 3) % 2 == 0:
-		Art.R(fb, W - 20, by + 48, 6, 2, "#f8c860"); Art.R(fb, W - 19, by + 50, 4, 1, "#f8c860"); Art.R(fb, W - 18, by + 51, 2, 1, "#f8c860")
-	text("ESC saltar", W - 8, 6, "#8a8aa0", 1, 2)
+		Art.R(fb, frame_width - 20, by + 48, 6, 2, "#f8c860"); Art.R(fb, frame_width - 19, by + 50, 4, 1, "#f8c860"); Art.R(fb, frame_width - 18, by + 51, 2, 1, "#f8c860")
+	text("ESC saltar", frame_width - 8, 6, "#8a8aa0", 1, 2)
 
 # ------------------------------------------------------------------ save
 func load_save() -> void:
@@ -1852,32 +1878,35 @@ func render() -> void:
 			if danger_t > 0:
 				draw_danger()
 		"paused":
-			fb.blend_rect(S["pause_dither"], Rect2i(0, 0, W, H), Vector2i.ZERO)
+			fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
 			draw_panel_menu("PAUSA", ["CONTINUAR", "REINICIAR NIVEL", "SALIR AL MENÚ"], [])
 		"gameover":
-			fb.blend_rect(S["pause_dither"], Rect2i(0, 0, W, H), Vector2i.ZERO)
+			fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
 			draw_panel_menu("GAME OVER", ["REINTENTAR", "MENÚ"], ["Puntuación: %d" % total_score()])
 		"victory":
-			fb.blend_rect(S["pause_dither"], Rect2i(0, 0, W, H), Vector2i.ZERO)
+			fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
 			draw_panel_menu("¡VICTORIA!", ["VOLVER AL MENÚ"], ["Has rescatado el bosque", "y derrotado al Barón Mapache.", "Puntuación total: %d" % total_score()])
 	if msg_t > 0 and msg_text != "" and state != "story":
 		var w := PixelFont.width(msg_text) + 12
-		Art.R(fb, W / 2.0 - w / 2.0, 50, w, 14, "#101018")
-		Art.R(fb, W / 2.0 - w / 2.0, 50, w, 1, "#6a6c88"); Art.R(fb, W / 2.0 - w / 2.0, 63, w, 1, "#6a6c88")
-		text(msg_text, W / 2.0, 54, "#f8f8f8", 1, 1)
+		Art.R(fb, frame_width / 2.0 - w / 2.0, 50, w, 14, "#101018")
+		Art.R(fb, frame_width / 2.0 - w / 2.0, 50, w, 1, "#6a6c88"); Art.R(fb, frame_width / 2.0 - w / 2.0, 63, w, 1, "#6a6c88")
+		text(msg_text, frame_width / 2.0, 54, "#f8f8f8", 1, 1)
 	tex.update(fb)
 
 func render_game(g: Game) -> void:
 	var lvl: Dictionary = g.level
-	var cam_x := floorf(g.cam_x)
-	var cam_y := floorf(g.cam_y)
+	# Follow the existing camera while revealing the extra area around it.
+	var max_x := maxf(0, lvl["width"] * TILE - frame_width)
+	var max_y: float = lvl["height"] * TILE - frame_height
+	var cam_x := floorf(clampf(g.cam_x - layout_offset.x, 0, max_x))
+	var cam_y := floorf(clampf(g.cam_y - layout_offset.y, minf(0, max_y), max_y))
 	Art.draw_parallax(fb, lvl["theme"], cam_x, g.time)
 	ox = cam_x - (randf_range(-2, 2) if g.shake > 0 else 0.0)
 	oy = cam_y - (randf_range(-2, 2) if g.shake > 0 else 0.0)
 	var x0 := int(cam_x / TILE) - 1
-	var x1 := int((cam_x + W) / TILE) + 2
+	var x1 := int((cam_x + frame_width) / TILE) + 2
 	var y0 := int(cam_y / TILE) - 1
-	var y1 := int((cam_y + H) / TILE) + 2
+	var y1 := int((cam_y + frame_height) / TILE) + 2
 	var th: String = lvl["theme"]
 	# pits read as deep dark holes instead of showing the bottom of the sky
 	for tx in range(maxi(0, x0), mini(lvl["width"], x1 + 1)):
@@ -1906,7 +1935,7 @@ func render_game(g: Game) -> void:
 	for tx in range(c0, c1 + 1):
 		for e in cells[tx]:
 			var ey: int = e[2]
-			if ey < sy0 or ey > sy0 + H + 16:
+			if ey < sy0 or ey > sy0 + frame_height + 16:
 				continue
 			if e[3]:
 				fb.blit_rect(e[0], Rect2i(0, 0, TILE, TILE), Vector2i(int(round(e[1] - ox)), int(round(ey - oy))))
@@ -1939,7 +1968,7 @@ func render_game(g: Game) -> void:
 				# keep the hint fully on screen: the door sits close to the right edge
 				var tip := "ENTRA A LA PUERTA CON SALTO"
 				var tw := PixelFont.width(tip)
-				text(tip, clampf(ex["x"] - ox + 12 - tw / 2.0, 6, W - tw - 6), ex["y"] - oy - 10, "#f8f8f8", 1, 0)
+				text(tip, clampf(ex["x"] - ox + 12 - tw / 2.0, 6, frame_width - tw - 6), ex["y"] - oy - 10, "#f8f8f8", 1, 0)
 	for it in g.items:
 		if it.dead:
 			continue
@@ -1992,7 +2021,7 @@ func render_game(g: Game) -> void:
 			_:
 				WR(round(p["x"]), round(p["y"]), p["size"], p["size"], p["col"])
 	Backdrop.ambient(fb, th, cam_x, g.time)
-	for vp in FX.vignette_parts(th):
+	for vp in FX.vignette_parts(th, fb.get_size()):
 		var vi: Image = vp[0]
 		fb.blend_rect(vi, Rect2i(Vector2i.ZERO, vi.get_size()), Vector2i(vp[1], vp[2]))
 	for t in g.texts:
@@ -2086,7 +2115,7 @@ func draw_shadow(g: Game, cx: float, feet: float, w: int) -> void:
 
 func draw_shadows(g: Game, cam_x: float) -> void:
 	var lo := cam_x - 40
-	var hi := cam_x + W + 40
+	var hi := cam_x + frame_width + 40
 	for it in g.items:
 		if not it.dead and it.type in ["nut", "gem", "heart"] and it.x > lo and it.x < hi:
 			draw_shadow(g, it.x + 6, it.base_y + 12, 8)
@@ -2205,7 +2234,7 @@ func draw_hud(g: Game) -> void:
 	var secs := int(g.time)
 	var tm := "%d:%02d" % [secs / 60, secs % 60]
 	var w3 := 5 + PixelFont.width(chap) + 6 + PixelFont.width(name) + 8 + 10 + PixelFont.width(tm) + 5
-	var x3 := W - 3 - w3
+	var x3 := frame_width - 3 - w3
 	put_ui(FX.panel(w3, 17), x3, 3)
 	text(chap, x3 + 5, 8, "#f8d858")
 	var nx := x3 + 5 + PixelFont.width(chap) + 6
@@ -2221,10 +2250,10 @@ func draw_boss_bar(b: Boss) -> void:
 	var frac := clampf(float(b.hp) / b.max_hp, 0.0, 1.0)
 	boss_trail = frac if boss_trail < frac else move_toward(boss_trail, frac, DT * 0.5)
 	var bw := 170.0
-	var bx := round((W - bw) / 2.0)
+	var bx := round((frame_width - bw) / 2.0)
 	var by := 24.0
 	put_ui(FX.panel(int(bw) + 10, 22), bx - 5, by)
-	text(b.name.to_upper(), W / 2.0, by + 3, "#f8e0b0", 1, 1)
+	text(b.name.to_upper(), frame_width / 2.0, by + 3, "#f8e0b0", 1, 1)
 	var y := by + 12
 	Art.R(fb, bx, y, bw, 6, "#3a0c14")
 	Art.R(fb, bx, y, round(bw * boss_trail), 6, "#f8e8d0")
@@ -2244,84 +2273,88 @@ func draw_panel(x: float, y: float, w: float, h: float) -> void:
 func draw_options(items: Array, y: float, sel: int) -> void:
 	for i in items.size():
 		var col := "#f8d858" if i == sel else "#f8f8f8"
-		text(items[i], W / 2.0, y + i * 14, col, 1, 1)
+		text(items[i], frame_width / 2.0, y + i * 14, col, 1, 1)
 		if i == sel:
 			var w := PixelFont.width(items[i])
-			text(">", W / 2.0 - w / 2.0 - 10, y + i * 14, "#f8d858")
+			text(">", frame_width / 2.0 - w / 2.0 - 10, y + i * 14, "#f8d858")
 
 func draw_main_menu() -> void:
 	# logo
-	var lift := sin(clock * 2.0) * 2.0
+	var top := layout_offset.y
+	var lift := sin(clock * 2.0) * 2.0 + top
 	for d in [[2, 2], [-1, 0], [1, 0], [0, -1], [0, 1]]:
-		text("RESCATE EN EL", W / 2.0 + d[0], 20 + d[1] + lift, "#1c0c08", 2, 1)
-		text("BOSQUE", W / 2.0 + d[0] * 2, 38 + d[1] * 2 + lift, "#1c0c08", 3, 1)
-	text("RESCATE EN EL", W / 2.0, 20 + lift, "#f8c860", 2, 1)
-	text("BOSQUE", W / 2.0, 38 + lift, "#f8a830", 3, 1)
-	Art.R(fb, W / 2.0 - 90, 64 + lift, 180, 1, "#c89040")
-	text("LA BELLOTA DE ÁMBAR", W / 2.0, 68 + lift, "#f8e8c0", 1, 1)
-	draw_panel(112, 82, W - 224, 68)
-	draw_options(menu_items(), MENU_OPTIONS_Y, menu_sel)
+		text("RESCATE EN EL", frame_width / 2.0 + d[0], 20 + d[1] + lift, "#1c0c08", 2, 1)
+		text("BOSQUE", frame_width / 2.0 + d[0] * 2, 38 + d[1] * 2 + lift, "#1c0c08", 3, 1)
+	text("RESCATE EN EL", frame_width / 2.0, 20 + lift, "#f8c860", 2, 1)
+	text("BOSQUE", frame_width / 2.0, 38 + lift, "#f8a830", 3, 1)
+	Art.R(fb, frame_width / 2.0 - 90, 64 + lift, 180, 1, "#c89040")
+	text("LA BELLOTA DE ÁMBAR", frame_width / 2.0, 68 + lift, "#f8e8c0", 1, 1)
+	draw_panel(layout_offset.x + 112, top + 82, W - 224, 68)
+	draw_options(menu_items(), top + MENU_OPTIONS_Y, menu_sel)
 	var help_lines := ["MOVER: flechas o WASD", "SALTAR: Z o Espacio", "CAJA (agarrar/tirar): X, 1 o punto", "Abajo con caja: esconderse · ESC pausa"] if num_players == 1 else ["J1: WASD mover · F saltar · G,1,. caja", "J2: flechas mover · K saltar · L caja", "CAJA: agarrar/tirar · Abajo: esconderse", "ESC pausa · M sonido · Teclado o mando"]
 	for i in help_lines.size():
-		PixelFont.draw_mini(fb, help_lines[i], int(W / 2.0), 158 + i * 9, Art.C("#c8c8d8" if i < 3 else "#a8a8b8"), 1)
+		PixelFont.draw_mini(fb, help_lines[i], int(frame_width / 2.0), top + 158 + i * 9, Art.C("#c8c8d8" if i < 3 else "#a8a8b8"), 1)
 
 func draw_level_select() -> void:
-	draw_panel(24, 24, W - 48, 160)
-	text("SELECCION DE NIVEL", W / 2.0, 34, "#f8d858", 1, 1)
+	var top := layout_offset.y
+	draw_panel(layout_offset.x + 24, top + 24, W - 48, 160)
+	text("SELECCION DE NIVEL", frame_width / 2.0, top + 34, "#f8d858", 1, 1)
 	for i in GameData.LEVELS.size():
-		var cx := 48 + (i % 5) * 60
-		var cy := 56 + int(i / 5) * 56
+		var cx := layout_offset.x + 48 + (i % 5) * 60
+		var cy := top + 56 + int(i / 5) * 56
 		var locked := i + 1 > unlocked
 		Art.R(fb, cx - 2, cy - 2, 52, 44, "#f8d858" if i == menu_sel else "#8c78d0")
 		Art.R(fb, cx, cy, 48, 40, "#2a2a3a" if locked else "#483080")
 		text("%d" % (i + 1), cx + 24, cy + 6, "#a8a8b8" if locked else "#f8f8f8", 2, 1)
 		text(SHORT_NAMES[i].substr(0, 7), cx + 24, cy + 28, "#a8a8b8" if locked else "#b8e2ff", 1, 1)
-	text("Flechas elegir · Z jugar · X volver", W / 2.0, 170, "#a8a8b8", 1, 1)
+	text("Flechas elegir · Z jugar · X volver", frame_width / 2.0, top + 170, "#a8a8b8", 1, 1)
 
 func draw_intro() -> void:
 	# epic chapter card: letterbox, roman numeral, title sliding in
 	var k: float = clampf((2.6 - intro_t) / 0.5, 0.0, 1.0)
 	var e := 1.0 - pow(1.0 - k, 3.0)
-	fb.blend_rect(S["pause_dither"], Rect2i(0, 0, W, H), Vector2i.ZERO)
+	fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
 	var bar := 70.0 * e
-	Art.R(fb, 0, 0, W, bar, "#000000")
-	Art.R(fb, 0, H - bar, W, bar, "#000000")
-	Art.R(fb, 0, 72, W, 82, "#0a0610")
-	Art.R(fb, 0, 72, W, 1, "#c89040"); Art.R(fb, 0, 153, W, 1, "#c89040")
+	var top := layout_offset.y
+	Art.R(fb, 0, 0, frame_width, bar, "#000000")
+	Art.R(fb, 0, frame_height - bar, frame_width, bar, "#000000")
+	Art.R(fb, 0, top + 72, frame_width, 82, "#0a0610")
+	Art.R(fb, 0, top + 72, frame_width, 1, "#c89040"); Art.R(fb, 0, top + 153, frame_width, 1, "#c89040")
 	var ch: Array = Story.CHAPTERS[mini(level_index, Story.CHAPTERS.size() - 1)]
 	var cap := "CAPÍTULO " + Story.roman(level_index)
 	var slide := (1.0 - e) * 260.0
-	text(cap, W / 2.0 - slide, 82, "#c89040", 1, 1)
-	Art.R(fb, W / 2.0 - 110 - slide, 85, 60, 1, "#7a5420"); Art.R(fb, W / 2.0 + 50 - slide, 85, 60, 1, "#7a5420")
+	text(cap, frame_width / 2.0 - slide, top + 82, "#c89040", 1, 1)
+	Art.R(fb, frame_width / 2.0 - 110 - slide, top + 85, 60, 1, "#7a5420"); Art.R(fb, frame_width / 2.0 + 50 - slide, top + 85, 60, 1, "#7a5420")
 	var title: String = ch[0]
-	var sc := 2 if PixelFont.width(title, 2) < W - 16 else 1
-	text(title, W / 2.0 + slide, 98, "#f8e8c0", sc, 1)
+	var sc := 2 if PixelFont.width(title, 2) < frame_width - 16 else 1
+	text(title, frame_width / 2.0 + slide, top + 98, "#f8e8c0", sc, 1)
 	var lines := wrap_text(ch[1], 54)
 	for i in lines.size():
-		text(lines[i], W / 2.0, 124 + i * 10, "#b8a8c8", 1, 1)
+		text(lines[i], frame_width / 2.0, top + 124 + i * 10, "#b8a8c8", 1, 1)
 	var hint := wrap_text(game.level["hint"], 58)
 	for i in hint.size():
-		text(hint[i], W / 2.0, H - 60 + i * 10, "#7a7a90", 1, 1)
+		text(hint[i], frame_width / 2.0, top + H - 60 + i * 10, "#7a7a90", 1, 1)
 
 func draw_danger() -> void:
 	# flashing alarm band when a guardian appears
+	var top := layout_offset.y
 	var on := int(danger_t * 8) % 2 == 0
-	Art.R(fb, 0, 90, W, 46, "#000000")
-	Art.R(fb, 0, 92, W, 30, "#a01818" if on else "#600c10")
+	Art.R(fb, 0, top + 90, frame_width, 46, "#000000")
+	Art.R(fb, 0, top + 92, frame_width, 30, "#a01818" if on else "#600c10")
 	var o := int(clock * 40) % 20
-	for x in range(-30, W + 30, 20):
-		Art.R(fb, x + o, 92, 10, 3, "#f8d040"); Art.R(fb, x - o, 119, 10, 3, "#f8d040")
-	text("¡PELIGRO!", W / 2.0, 99, "#f8f8f8" if on else "#f8a0a0", 2, 1)
+	for x in range(-30, frame_width + 30, 20):
+		Art.R(fb, x + o, top + 92, 10, 3, "#f8d040"); Art.R(fb, x - o, top + 119, 10, 3, "#f8d040")
+	text("¡PELIGRO!", frame_width / 2.0, top + 99, "#f8f8f8" if on else "#f8a0a0", 2, 1)
 	if game != null and game.boss != null:
-		text(game.boss.name.to_upper(), W / 2.0, 126, "#f8d040", 1, 1)
+		text(game.boss.name.to_upper(), frame_width / 2.0, top + 126, "#f8d040", 1, 1)
 
 func draw_panel_menu(title: String, items: Array, lines: Array) -> void:
 	var h := 40 + lines.size() * 10 + items.size() * 14
-	var y := (H - h) / 2.0
-	draw_panel(64, y, W - 128, h)
-	text(title, W / 2.0, y + 8, "#f8d858", 2, 1)
+	var y := (frame_height - h) / 2.0
+	draw_panel(layout_offset.x + 64, y, W - 128, h)
+	text(title, frame_width / 2.0, y + 8, "#f8d858", 2, 1)
 	for i in lines.size():
-		text(lines[i], W / 2.0, y + 28 + i * 10, "#f8f8f8", 1, 1)
+		text(lines[i], frame_width / 2.0, y + 28 + i * 10, "#f8f8f8", 1, 1)
 	draw_options(items, y + 30 + lines.size() * 10, menu_sel)
 
 func wrap_text(t: String, max_chars: int) -> Array:
@@ -2340,9 +2373,9 @@ func wrap_text(t: String, max_chars: int) -> Array:
 func render_menu_background() -> void:
 	StoryArt.draw_scene(fb, "title", clock, S)
 	# the two heroes running along the bottom with a crate
-	var hx := int(fmod(clock * 60, W + 80)) - 50
+	var hx := int(fmod(clock * 60, frame_width + 80)) - 50
 	var f := int(clock * 12) % 4 + 1
-	Art.R(fb, 0, H - 12, W, 12, "#06040e")
-	fb.blend_rect(S["hero_holdrun%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx + 26, H - 36))
-	fb.blend_rect(S["crate"], Rect2i(0, 0, 16, 16), Vector2i(hx + 30, H - 50))
-	fb.blend_rect(S["hero2_run%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx, H - 36))
+	Art.R(fb, 0, frame_height - 12, frame_width, 12, "#06040e")
+	fb.blend_rect(S["hero_holdrun%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx + 26, frame_height - 36))
+	fb.blend_rect(S["crate"], Rect2i(0, 0, 16, 16), Vector2i(hx + 30, frame_height - 50))
+	fb.blend_rect(S["hero2_run%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx, frame_height - 36))

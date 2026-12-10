@@ -39,7 +39,7 @@ static func slab(img: Image, x: float, y: float, w: float, h: float, base: Strin
 	R(img, x + w - minf(4, w), y, minf(4, w), h, dark)
 
 # ------------------------------------------------------------------ skies
-static func _make_sky(theme: String) -> Image:
+static func _make_sky(theme: String, height := H) -> Image:
 	var cols: Array
 	match theme:
 		"forest": cols = ["#2860c8", "#3c84e8", "#5ca4f8", "#84c4ff", "#b4e0ff", "#dcf4f0"]
@@ -48,11 +48,11 @@ static func _make_sky(theme: String) -> Image:
 		"mountain": cols = ["#3460c0", "#5084d8", "#78a8ec", "#a4ccf8", "#d0e8ff", "#f4fbff"]
 		_: cols = ["#120818", "#22102c", "#3a1840", "#5a2448", "#84304a", "#b04838"]
 	var bayer := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
-	var img := Image.create_empty(W, H, false, Image.FORMAT_RGBA8)
+	var img := Image.create_empty(W, height, false, Image.FORMAT_RGBA8)
 	var c: Array = cols.map(func(s): return Color(s))
 	var n: int = c.size() - 1
-	for y in H:
-		var f: float = float(y) / float(H) * n
+	for y in height:
+		var f: float = float(y) / float(height) * n
 		var i: int = mini(int(f), n - 1)
 		var t: float = f - i
 		for x in W:
@@ -62,7 +62,7 @@ static func _make_sky(theme: String) -> Image:
 	if theme == "city" or theme == "fortress":
 		for k in 70:
 			var sx := _h(k, 1, 7) * W / 1000
-			var sy := _h(k, 2, 7) * (H / 2) / 1000
+			var sy := _h(k, 2, 7) * (height / 2) / 1000
 			img.set_pixel(sx, sy, Color("#f8f0d0") if k % 3 else Color("#a8b0e0"))
 	return img
 
@@ -227,7 +227,8 @@ static func prop_slots(off: float) -> Array:
 	return out
 
 static func props(img: Image, theme: String, off: float, t: float) -> void:
-	var base := H - 16.0
+	var bottom_offset := img.get_height() - H
+	var base := img.get_height() - 16.0
 	for slot in prop_slots(off):
 		var x: float = slot[0]
 		var v: int = slot[1]
@@ -235,9 +236,9 @@ static func props(img: Image, theme: String, off: float, t: float) -> void:
 		if not pc.is_empty():
 			var spr: Image = pc[0]
 			var px: float = x + pc[1]
-			if px < W and px + spr.get_width() > 0:
-				img.blend_rect(spr, Rect2i(Vector2i.ZERO, spr.get_size()), Vector2i(int(px), int(pc[2])))
-		if x > -300 and x < W:
+			if px < img.get_width() and px + spr.get_width() > 0:
+				img.blend_rect(spr, Rect2i(Vector2i.ZERO, spr.get_size()), Vector2i(int(px), int(pc[2]) + bottom_offset))
+		if x > -300 and x < img.get_width():
 			_pass = 2
 			_draw_prop(img, theme, v, x, base, t)
 			_pass = 0

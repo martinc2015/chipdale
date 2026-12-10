@@ -622,7 +622,7 @@ static func _fortress() -> Dictionary:
 static func _blit_loop(dst: Image, src: Image, off: float, y: int, copy := false) -> void:
 	var x := -int(fposmod(off, LW))
 	var size := src.get_size()
-	while x < W:
+	while x < dst.get_width():
 		if x + LW > 0:
 			if copy:
 				dst.blit_rect(src, Rect2i(Vector2i.ZERO, size), Vector2i(x, y))
@@ -630,11 +630,11 @@ static func _blit_loop(dst: Image, src: Image, off: float, y: int, copy := false
 				dst.blend_rect(src, Rect2i(Vector2i.ZERO, size), Vector2i(x, y))
 		x += LW
 
-static func _draw_layer(dst: Image, L: Dictionary, off: float) -> void:
+static func _draw_layer(dst: Image, L: Dictionary, off: float, offset_y: int) -> void:
 	if L["band"] != null:
-		_blit_loop(dst, L["band"], off, L["y"] + L["band_y"])
+		_blit_loop(dst, L["band"], off, offset_y + L["y"] + L["band_y"])
 	if L["solid"] != null:
-		_blit_loop(dst, L["solid"], off, L["y"] + L["solid_y"], true)
+		_blit_loop(dst, L["solid"], off, offset_y + L["y"] + L["solid_y"], true)
 
 static func _sky_body(img: Image, b: Array, cam_x: float, t: float) -> void:
 	var x: float = b[1] - cam_x * 0.02
@@ -659,16 +659,16 @@ static func _sky_body(img: Image, b: Array, cam_x: float, t: float) -> void:
 			put_center(img, _disc_img(5, "#e0a888", 1.0), x - 5, y + 2)
 			put_center(img, _disc_img(3, "#e0a888", 1.0), x + 6, y - 6)
 
-static func _lights(img: Image, L: Dictionary, off: float, t: float) -> void:
+static func _lights(img: Image, L: Dictionary, off: float, t: float, offset_y: int) -> void:
 	if not L.has("lights"):
 		return
 	for li in L["lights"]:
 		var x: float = li[0] - fposmod(off, LW)
 		if x < -40:
 			x += LW
-		if x > W + 40:
+		if x > img.get_width() + 40:
 			continue
-		var y: float = L["y"] + li[1]
+		var y: float = L["y"] + li[1] + offset_y
 		match li[2]:
 			"blink":
 				if int(t * 1.5 + li[0]) % 2 == 0:
@@ -689,17 +689,28 @@ static func _lights(img: Image, L: Dictionary, off: float, t: float) -> void:
 
 static func draw_back(img: Image, theme: String, cam_x: float, t: float) -> void:
 	var set := _theme_set(theme)
-	img.blit_rect(set["sky"], Rect2i(0, 0, W, H), Vector2i.ZERO)
+	var height := img.get_height()
+	var extra_height := height - H
+	var sky: Image = set["sky"]
+	if extra_height > 0:
+		if set.get("tall_sky_height", 0) != height:
+			set["tall_sky"] = Scenery._make_sky(theme, height)
+			set["tall_sky_height"] = height
+		sky = set["tall_sky"]
+	for x in range(0, img.get_width(), W):
+		img.blit_rect(sky, Rect2i(0, 0, W, height), Vector2i(x, 0))
 	_sky_body(img, set["sky_body"], cam_x, t)
 	for L in set["layers"]:
 		var off: float = cam_x * L["f"] + t * L.get("drift", 0.0)
-		_draw_layer(img, L, off)
-		_lights(img, L, off, t)
+		# Keep clouds high in the sky and anchor the scenery to the ground.
+		var offset_y := extra_height / 4 if L.has("drift") else extra_height
+		_draw_layer(img, L, off, offset_y)
+		_lights(img, L, off, t, offset_y)
 
 static func draw_front(img: Image, theme: String, cam_x: float, t: float) -> void:
 	var set := _theme_set(theme)
 	var N: Dictionary = set["near"]
-	_draw_layer(img, N, cam_x * N["f"])
+	_draw_layer(img, N, cam_x * N["f"], img.get_height() - H)
 	if set.get("shafts", false):
 		put(img, _shafts(), -fposmod(cam_x * 0.08, 180.0), 0)
 
@@ -719,11 +730,13 @@ static func _shafts() -> Image:
 
 # ambient particles in front of everything (screen space, no state)
 static func ambient(img: Image, theme: String, cam_x: float, t: float) -> void:
+	var width := img.get_width()
+	var height := img.get_height()
 	match theme:
 		"forest":
 			for k in 10:
-				var x := fposmod(k * 97.0 + t * (10 + k % 4 * 4) - cam_x * 0.9 + sin(t * 1.3 + k) * 12, W + 20) - 10
-				var y := fposmod(k * 53.0 + t * (16 + k % 3 * 5), H + 20) - 10
+				var x := fposmod(k * 97.0 + t * (10 + k % 4 * 4) - cam_x * 0.9 + sin(t * 1.3 + k) * 12, width + 20) - 10
+				var y := fposmod(k * 53.0 + t * (16 + k % 3 * 5), height + 20) - 10
 				var col: String = ["#7ad86a", "#c8d850", "#f0a040"][k % 3]
 				if int(t * 3 + k) % 2 == 0:
 					Art.R(img, x, y, 2, 1, col)
@@ -731,27 +744,27 @@ static func ambient(img: Image, theme: String, cam_x: float, t: float) -> void:
 					Art.R(img, x, y, 1, 2, col)
 		"city":
 			for k in 8:
-				var x := fposmod(k * 131.0 + t * 6 - cam_x * 0.8, W)
-				var y := fposmod(k * 71.0 - t * 4 + sin(t + k) * 6, H)
+				var x := fposmod(k * 131.0 + t * 6 - cam_x * 0.8, width)
+				var y := fposmod(k * 71.0 - t * 4 + sin(t + k) * 6, height)
 				Art.R(img, x, y, 1, 1, "#a8b0e0")
 		"factory":
 			for k in 10:
 				var life := fposmod(t * 0.5 + k * 0.137, 1.0)
-				var x := fposmod(k * 113.0 - cam_x * 0.95 + sin(t * 2 + k) * 6, W)
-				var y := H - 20 - life * 150
+				var x := fposmod(k * 113.0 - cam_x * 0.95 + sin(t * 2 + k) * 6, width)
+				var y := height - 20 - life * 150
 				if int(t * 12 + k) % 3 != 0:
 					Art.R(img, x, y, 1, 1, "#ffb040" if k % 2 else "#ffe080")
 		"mountain":
 			for k in 36:
 				var sp := 18.0 + (k % 3) * 10
-				var x := fposmod(k * 59.0 + t * (8 + k % 5) - cam_x * (0.7 + (k % 3) * 0.15) + sin(t * 1.5 + k) * 8, W + 10) - 5
-				var y := fposmod(k * 37.0 + t * sp, H + 10) - 5
+				var x := fposmod(k * 59.0 + t * (8 + k % 5) - cam_x * (0.7 + (k % 3) * 0.15) + sin(t * 1.5 + k) * 8, width + 10) - 5
+				var y := fposmod(k * 37.0 + t * sp, height + 10) - 5
 				var s := 2 if k % 3 == 2 else 1
 				Art.R(img, x, y, s, s, "#ffffff")
 		_:
 			for k in 14:
 				var life := fposmod(t * 0.3 + k * 0.071, 1.0)
-				var x := fposmod(k * 89.0 - cam_x * 0.9 + sin(t * 1.7 + k) * 10, W)
-				var y := H - 10 - life * 210
+				var x := fposmod(k * 89.0 - cam_x * 0.9 + sin(t * 1.7 + k) * 10, width)
+				var y := height - 10 - life * 210
 				if int(t * 8 + k) % 4 != 0:
 					Art.R(img, x, y, 1, 1, "#ff8040" if k % 3 else "#ffd060")

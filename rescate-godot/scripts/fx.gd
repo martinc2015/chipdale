@@ -9,53 +9,63 @@ const VIGNETTE := {"forest": 0.26, "city": 0.42, "factory": 0.38, "mountain": 0.
 
 static var _cache := {}
 
-static func vignette(theme: String) -> Image:
+static var _vignette_size := Vector2i.ZERO
+static var _vignette_cache := {}
+
+static func vignette(theme: String, size := Vector2i(W, H)) -> Image:
+	if _vignette_size != size:
+		_vignette_cache.clear()
+		_vignette_size = size
+	var width := size.x
+	var height := size.y
 	var key := "v|" + theme
-	if _cache.has(key):
-		return _cache[key]
-	var img := Art.new_img(W, H)
+	if _vignette_cache.has(key):
+		return _vignette_cache[key]
+	var img := Art.new_img(width, height)
 	var strength: float = VIGNETTE.get(theme, 0.3)
 	var c := Color("#140a1e")
-	for y in H:
-		for x in W:
-			var dx := (x - W / 2.0) / (W * 0.62)
-			var dy := (y - H / 2.0) / (H * 0.7)
+	for y in height:
+		for x in width:
+			var dx := (x - width / 2.0) / (width * 0.62)
+			var dy := (y - height / 2.0) / (height * 0.7)
 			var d := sqrt(dx * dx + dy * dy)
 			var a := strength * smoothstep(0.7, 1.2, d)
 			if a > 0.004:
 				img.set_pixel(x, y, Color(c.r, c.g, c.b, a))
-	_cache[key] = img
+	_vignette_cache[key] = img
 	return img
 
 # the vignette cut into strips that only cover pixels it darkens: [image, x, y]
-static func vignette_parts(theme: String) -> Array:
+static func vignette_parts(theme: String, size: Vector2i) -> Array:
+	var v := vignette(theme, size)
+	var width := size.x
+	var height := size.y
 	var key := "vp|" + theme
-	if _cache.has(key):
-		return _cache[key]
-	var v := vignette(theme)
+	if _vignette_cache.has(key):
+		return _vignette_cache[key]
 	var parts := []
 	var band := 14
-	for y0 in range(0, H, band):
-		var bh := mini(band, H - y0)
+	for y0 in range(0, height, band):
+		var bh := mini(band, height - y0)
 		var left := 0
-		var right := W
+		var right := width
 		for y in range(y0, y0 + bh):
 			var x := 0
-			while x < W / 2 and v.get_pixel(x, y).a > 0.0:
+			while x < width / 2 and v.get_pixel(x, y).a > 0.0:
 				x += 1
 			left = maxi(left, x)
-			x = W - 1
-			while x >= W / 2 and v.get_pixel(x, y).a > 0.0:
+			x = width - 1
+			while x >= width / 2 and v.get_pixel(x, y).a > 0.0:
 				x -= 1
 			right = mini(right, x + 1)
-		if left >= W / 2 - 1:
-			parts.append([v.get_region(Rect2i(0, y0, W, bh)), 0, y0])
+		if left >= width / 2 - 1:
+			parts.append([v.get_region(Rect2i(0, y0, width, bh)), 0, y0])
 			continue
 		if left > 0:
 			parts.append([v.get_region(Rect2i(0, y0, left, bh)), 0, y0])
-		if right < W:
-			parts.append([v.get_region(Rect2i(right, y0, W - right, bh)), right, y0])
-	_cache[key] = parts
+		if right < width:
+			parts.append([v.get_region(Rect2i(right, y0, width - right, bh)), right, y0])
+	_vignette_cache[key] = parts
 	return parts
 
 # soft oval shadow, w pixels wide; k (0..1) fades it with height above the ground

@@ -34,15 +34,17 @@ static func flipped(img: Image) -> Image:
 	return f
 
 # ------------------------------------------------------------------ sprites
-static func build_sprites() -> Dictionary:
-	var S := {}
-	var dith := new_img(W, H)
-	for y in H:
+static func make_pause_dither(width: int, height: int) -> Image:
+	var dith := new_img(width, height)
+	for y in height:
 		var x := y & 1
-		while x < W:
+		while x < width:
 			dith.set_pixel(x, y, Color(0, 0, 0, 1))
 			x += 2
-	S["pause_dither"] = dith
+	return dith
+
+static func build_sprites() -> Dictionary:
+	var S := {}
 	build_heroes(S)
 	EnemyArt.build(S)
 	BossArt.build(S)
