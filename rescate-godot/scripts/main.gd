@@ -202,6 +202,8 @@ var web_touch_callback: JavaScriptObject
 var render_pending := false
 var title_background: Image
 var title_background_frame := -1
+var mobile_backdrop: Image
+var mobile_backdrop_theme := ""
 
 const WEB_TOUCH_KEYS := {
 	"left": "TouchLeft", "right": "TouchRight", "up": "TouchUp", "down": "TouchDown",
@@ -268,13 +270,16 @@ func _ready() -> void:
 		resize_web_frame()
 	S = Art.build_sprites()
 	T = Art.build_tiles()
+	var browser: JavaScriptObject
+	if OS.has_feature("web"):
+		browser = JavaScriptBridge.get_interface("window")
+		web_touch_enabled = browser.chipdaleTouchEnabled == true
 	synth = Synth.new()
+	synth.use_baked_music = web_touch_enabled
 	add_child(synth)
 	load_save()
 	synth.play_music("menu")
-	if OS.has_feature("web"):
-		var browser := JavaScriptBridge.get_interface("window")
-		web_touch_enabled = browser.chipdaleTouchEnabled == true
+	if browser != null:
 		web_touch_callback = JavaScriptBridge.create_callback(_on_web_touch)
 		browser.chipdaleTouchInput = web_touch_callback
 
@@ -283,6 +288,7 @@ func _on_web_touch(args: Array) -> void:
 	var down: bool = args[1]
 	if control == "mode":
 		web_touch_enabled = down
+		synth.use_baked_music = down
 		return
 	if down and state == "menu":
 		synth.unlock_music("menu")
@@ -1935,6 +1941,18 @@ func render() -> void:
 		text(msg_text, frame_width / 2.0, 54, "#f8f8f8", 1, 1)
 	tex.update(fb)
 
+func draw_level_backdrop(theme: String, cam_x: float, time: float) -> void:
+	if not web_touch_enabled:
+		Art.draw_parallax(fb, theme, cam_x, time)
+		return
+	# On phones, reuse the scenery while the terrain, actors and ambient effects animate every frame.
+	var size := fb.get_size()
+	if mobile_backdrop == null or mobile_backdrop_theme != theme or mobile_backdrop.get_size() != size:
+		mobile_backdrop = Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
+		Art.draw_parallax(mobile_backdrop, theme, 0.0, 0.0)
+		mobile_backdrop_theme = theme
+	fb.blit_rect(mobile_backdrop, Rect2i(Vector2i.ZERO, size), Vector2i.ZERO)
+
 func render_game(g: Game) -> void:
 	var lvl: Dictionary = g.level
 	# Follow the existing camera while revealing the extra area around it.
@@ -1942,7 +1960,7 @@ func render_game(g: Game) -> void:
 	var max_y: float = lvl["height"] * TILE - frame_height
 	var cam_x := floorf(clampf(g.cam_x - layout_offset.x, 0, max_x))
 	var cam_y := floorf(clampf(g.cam_y - layout_offset.y, minf(0, max_y), max_y))
-	Art.draw_parallax(fb, lvl["theme"], cam_x, g.time)
+	draw_level_backdrop(lvl["theme"], cam_x, g.time)
 	ox = cam_x - (randf_range(-2, 2) if g.shake > 0 else 0.0)
 	oy = cam_y - (randf_range(-2, 2) if g.shake > 0 else 0.0)
 	var x0 := int(cam_x / TILE) - 1

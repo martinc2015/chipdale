@@ -1,9 +1,10 @@
-# Chiptune sound effects and music, synthesized at startup (no audio files needed).
+# Chiptune effects and procedural music. Mobile web uses a pre-rendered copy of the score.
 extends Node
 class_name Synth
 
 const RATE := 22050
 const MASTER := 0.5
+const BAKED_MUSIC_PATH := "res://mobile_music.res"
 
 var sfx := {}
 var music := {}
@@ -12,6 +13,8 @@ var next_player := 0
 var music_player: AudioStreamPlayer
 var current_music := ""
 var muted := false
+var use_baked_music := false
+var baked_music: Resource
 
 # [freq, freq2, dur, wave, vol, when]; wave: "sq", "saw", "noise"
 const SFX_DEFS := {
@@ -129,6 +132,12 @@ func _parse(line: String) -> Array:
 func _get_music(name: String):
 	if music.has(name):
 		return music[name]
+	if use_baked_music:
+		if baked_music == null and ResourceLoader.exists(BAKED_MUSIC_PATH):
+			baked_music = load(BAKED_MUSIC_PATH)
+		if baked_music != null and baked_music.has_meta(name):
+			music[name] = baked_music.get_meta(name)
+			return music[name]
 	var stream = null
 	if EPIC.has(name):
 		stream = _render_epic(EPIC[name])

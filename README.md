@@ -2,7 +2,7 @@
 
 Plataformas 8-bit en Godot 4.7: dos ratones de campo, cajas para lanzar, 10 niveles,
 jefes guardianes (con barrera de energía que se abre solo al derrotarlos) y modo de 2 jugadores.
-Todo el arte, la música y los efectos se generan por código (no hay archivos de audio ni imágenes).
+El arte, la música y los efectos se generan por código. La web móvil usa una copia precalculada de la música.
 
 ## Jugar en la web
 
@@ -59,6 +59,9 @@ No se suben (están en `.gitignore`): `tools/` (Godot local), `dist/` (build de 
    (busca Godot en `../tools/godot`).
 3. Para exportar: menú Proyecto → Exportar. Los presets ya apuntan a
    `../index.html` (Web, en la raíz del repo) y `../dist/Rescate en el Bosque/RescateEnElBosque.exe` (Windows).
+
+Si cambia la música de `synth.gd`, regenerá `mobile_music.res` antes de exportar la web con
+`godot --headless --path rescate-godot -s tests/bake_mobile_music.gd`.
 
 ## Pruebas
 
