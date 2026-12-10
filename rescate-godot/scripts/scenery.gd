@@ -47,17 +47,7 @@ static func _make_sky(theme: String, height := H) -> Image:
 		"factory": cols = ["#2a2c34", "#3c404a", "#545a64", "#6e727a", "#8c8a84", "#b0a080"]
 		"mountain": cols = ["#3460c0", "#5084d8", "#78a8ec", "#a4ccf8", "#d0e8ff", "#f4fbff"]
 		_: cols = ["#120818", "#22102c", "#3a1840", "#5a2448", "#84304a", "#b04838"]
-	var bayer := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
-	var img := Image.create_empty(W, height, false, Image.FORMAT_RGBA8)
-	var c: Array = cols.map(func(s): return Color(s))
-	var n: int = c.size() - 1
-	for y in height:
-		var f: float = float(y) / float(height) * n
-		var i: int = mini(int(f), n - 1)
-		var t: float = f - i
-		for x in W:
-			var th: float = (bayer[(y % 4) * 4 + (x % 4)] + 0.5) / 16.0
-			img.set_pixel(x, y, c[i + 1] if t > th else c[i])
+	var img := Art.dithered_gradient(Vector2i(W, height), cols)
 	# stars for night skies
 	if theme == "city" or theme == "fortress":
 		for k in 70:

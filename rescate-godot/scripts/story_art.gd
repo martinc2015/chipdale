@@ -20,17 +20,7 @@ static func gradient(img: Image, key: String, cols: Array, stars: int) -> void:
 		_grad_size = img.get_size()
 		_grad.clear()
 	if not _grad.has(key):
-		var bayer := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
-		var g := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
-		var c: Array = cols.map(func(s): return Color(s))
-		var n: int = c.size() - 1
-		for y in height:
-			var f: float = float(y) / float(height) * n
-			var i: int = mini(int(f), n - 1)
-			var t: float = f - i
-			for x in width:
-				var th: float = (bayer[(y % 4) * 4 + (x % 4)] + 0.5) / 16.0
-				g.set_pixel(x, y, c[i + 1] if t > th else c[i])
+		var g := Art.dithered_gradient(img.get_size(), cols)
 		for k in ceili(stars * float(width * height) / (W * H)):
 			var sx: int = (k * 7919 + 13) % width
 			var sy: int = (k * 104729 + 7) % (height / 2)

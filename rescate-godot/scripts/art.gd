@@ -28,6 +28,24 @@ static func new_img(w: int, h: int) -> Image:
 	img.fill(Color(0, 0, 0, 0))
 	return img
 
+static func dithered_gradient(size: Vector2i, colors: Array) -> Image:
+	const BAYER := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+	var stripe := Image.create_empty(4, size.y, false, Image.FORMAT_RGBA8)
+	var palette := colors.map(C)
+	var steps := palette.size() - 1
+	for y in size.y:
+		var position := float(y) / size.y * steps
+		var index := mini(int(position), steps - 1)
+		var blend := position - index
+		for x in 4:
+			var threshold: float = (BAYER[(y % 4) * 4 + x] + 0.5) / 16.0
+			stripe.set_pixel(x, y, palette[index + 1] if blend > threshold else palette[index])
+	var img := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
+	var stripe_rect := Rect2i(0, 0, 4, size.y)
+	for x in range(0, size.x, 4):
+		img.blit_rect(stripe, stripe_rect, Vector2i(x, 0))
+	return img
+
 static func flipped(img: Image) -> Image:
 	var f := img.duplicate()
 	f.flip_x()

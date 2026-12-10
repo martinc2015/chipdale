@@ -199,6 +199,9 @@ var keys := {}
 var just := {}
 var web_touch_enabled := false
 var web_touch_callback: JavaScriptObject
+var render_pending := false
+var title_background: Image
+var title_background_frame := -1
 
 const WEB_TOUCH_KEYS := {
 	"left": "TouchLeft", "right": "TouchRight", "up": "TouchUp", "down": "TouchDown",
@@ -387,7 +390,15 @@ func _physics_process(_delta: float) -> void:
 		return
 	poll_gamepads()
 	poll_keyboard()
-	tick()
+	tick(not web_touch_enabled)
+	if web_touch_enabled:
+		render_pending = true
+
+func _process(_delta: float) -> void:
+	# When physics catches up on a slow phone, only draw the newest completed step.
+	if render_pending:
+		render_pending = false
+		render()
 
 # Keyboard state is also polled every step, so a key that is held always counts as held
 # even if the browser delivered its event in an unusual way.
@@ -405,8 +416,8 @@ func poll_keyboard() -> void:
 		if down != keys.get(k, false):
 			set_key(k, down)
 
-# One fixed step: update + render. Tests call this directly.
-func tick() -> void:
+# Fixed simulation step. Tests can also render synchronously after each step.
+func tick(draw_frame := true) -> void:
 	clock += DT
 	if msg_t > 0:
 		msg_t -= DT
@@ -422,7 +433,8 @@ func tick() -> void:
 		"playing": update_game(game, DT)
 		"paused": update_pause_menu()
 		"gameover", "victory": update_end_menu()
-	render()
+	if draw_frame:
+		render()
 	just.clear()
 
 # ------------------------------------------------------------------ level loading
@@ -1938,6 +1950,8 @@ func render_game(g: Game) -> void:
 	var y0 := int(cam_y / TILE) - 1
 	var y1 := int((cam_y + frame_height) / TILE) + 2
 	var th: String = lvl["theme"]
+	var left_edge := cam_x - 40.0
+	var right_edge := cam_x + frame_width + 40.0
 	# pits read as deep dark holes instead of showing the bottom of the sky
 	for tx in range(maxi(0, x0), mini(lvl["width"], x1 + 1)):
 		if is_solid(tile_at(lvl, tx, lvl["height"] - 1)):
@@ -2000,7 +2014,7 @@ func render_game(g: Game) -> void:
 				var tw := PixelFont.width(tip)
 				text(tip, clampf(ex["x"] - ox + 12 - tw / 2.0, 6, frame_width - tw - 6), ex["y"] - oy - 10, "#f8f8f8", 1, 0)
 	for it in g.items:
-		if it.dead:
+		if it.dead or it.x < left_edge or it.x > right_edge:
 			continue
 		match it.type:
 			"spring": blit(S["spring"], it.x, it.y + (3 if it.squash > 0 else 0))
@@ -2016,10 +2030,10 @@ func render_game(g: Game) -> void:
 					var sy: float = it.y + bob + 3
 					WR(sx - 1, sy, 3, 1, "#ffffff"); WR(sx, sy - 1, 1, 3, "#ffffff")
 	for c in g.crates:
-		if not c.dead and not c.carried:   # carried crates are drawn with their player
+		if not c.dead and not c.carried and c.x >= left_edge and c.x <= right_edge:
 			blit(S["crate"], c.x, c.y)
 	for e in g.enemies:
-		if e.alive:
+		if e.alive and e.x >= left_edge and e.x <= right_edge:
 			draw_enemy(e, g.time)
 	if g.boss != null and g.boss.alive:
 		draw_boss(g.boss, g.time)
@@ -2051,9 +2065,10 @@ func render_game(g: Game) -> void:
 			_:
 				WR(round(p["x"]), round(p["y"]), p["size"], p["size"], p["col"])
 	Backdrop.ambient(fb, th, cam_x, g.time)
-	for vp in FX.vignette_parts(th, fb.get_size()):
-		var vi: Image = vp[0]
-		fb.blend_rect(vi, Rect2i(Vector2i.ZERO, vi.get_size()), Vector2i(vp[1], vp[2]))
+	if not web_touch_enabled:
+		for vp in FX.vignette_parts(th, fb.get_size()):
+			var vi: Image = vp[0]
+			fb.blend_rect(vi, Rect2i(Vector2i.ZERO, vi.get_size()), Vector2i(vp[1], vp[2]))
 	for t in g.texts:
 		if t["life"] >= 0.05:
 			text(t["text"], t["x"] - ox + 6, t["y"] - oy - 6, t["col"], 1, 1)
@@ -2406,7 +2421,17 @@ func wrap_text(t: String, max_chars: int) -> Array:
 	return out
 
 func render_menu_background() -> void:
-	StoryArt.draw_scene(fb, "title", clock, S)
+	if web_touch_enabled:
+		var frame := floori(clock * 12.0)
+		if title_background == null or title_background.get_size() != fb.get_size():
+			title_background = Image.create_empty(frame_width, frame_height, false, Image.FORMAT_RGBA8)
+			title_background_frame = -1
+		if frame != title_background_frame:
+			StoryArt.draw_scene(title_background, "title", clock, S)
+			title_background_frame = frame
+		fb.blit_rect(title_background, Rect2i(Vector2i.ZERO, fb.get_size()), Vector2i.ZERO)
+	else:
+		StoryArt.draw_scene(fb, "title", clock, S)
 	# the two heroes running along the bottom with a crate
 	var hx := int(fmod(clock * 60, frame_width + 80)) - 50
 	var f := int(clock * 12) % 4 + 1

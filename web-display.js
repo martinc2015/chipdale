@@ -2,7 +2,10 @@ const canvas = document.getElementById('canvas');
 
 function resizeCanvas() {
 	const rect = canvas.getBoundingClientRect();
-	const ratio = window.devicePixelRatio || 1;
+	const nativeRatio = window.devicePixelRatio || 1;
+	// Keep room for the 384×224 source pixels on small screens without rendering at full panel density.
+	const sourceRatio = Math.max(1, 384 / Math.max(1, rect.width), 224 / Math.max(1, rect.height));
+	const ratio = document.body.classList.contains('touch-mode') ? Math.min(nativeRatio, sourceRatio) : nativeRatio;
 	const width = Math.max(1, Math.round(rect.width * ratio));
 	const height = Math.max(1, Math.round(rect.height * ratio));
 	if (canvas.width !== width || canvas.height !== height) {
