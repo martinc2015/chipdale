@@ -197,25 +197,32 @@ var manual := false    # tests drive the loop themselves
 
 var keys := {}
 var just := {}
+var web_touch_enabled := false
+var web_touch_callback: JavaScriptObject
+
+const WEB_TOUCH_KEYS := {
+	"left": "TouchLeft", "right": "TouchRight", "up": "TouchUp", "down": "TouchDown",
+	"jump": "TouchJump", "box": "TouchBox",
+}
 
 # Physical keys (Godot keycodes) and gamepad virtual keys.
 var CONTROLS_1P := {
-	"left": [KEY_LEFT, KEY_A, "Pad0Left"], "right": [KEY_RIGHT, KEY_D, "Pad0Right"],
-	"up": [KEY_UP, KEY_W, "Pad0Up"], "down": [KEY_DOWN, KEY_S, "Pad0Down"],
-	"jump": [KEY_Z, KEY_SPACE, KEY_K, KEY_UP, KEY_0, KEY_KP_0, KEY_ENTER, KEY_KP_ENTER, "Pad0Jump"], "act": [KEY_X, KEY_1, KEY_KP_1, KEY_PERIOD, KEY_KP_PERIOD, KEY_J, KEY_L, "Pad0Act"],
+	"left": [KEY_LEFT, KEY_A, "TouchLeft", "Pad0Left"], "right": [KEY_RIGHT, KEY_D, "TouchRight", "Pad0Right"],
+	"up": [KEY_UP, KEY_W, "TouchUp", "Pad0Up"], "down": [KEY_DOWN, KEY_S, "TouchDown", "Pad0Down"],
+	"jump": [KEY_Z, KEY_SPACE, KEY_K, KEY_UP, KEY_0, KEY_KP_0, KEY_ENTER, KEY_KP_ENTER, "TouchJump", "Pad0Jump"], "act": [KEY_X, KEY_1, KEY_KP_1, KEY_PERIOD, KEY_KP_PERIOD, KEY_J, KEY_L, "TouchBox", "Pad0Act"],
 }
 var CONTROLS_2P := [
-	{"left": [KEY_A, "Pad0Left"], "right": [KEY_D, "Pad0Right"], "up": [KEY_W, "Pad0Up"], "down": [KEY_S, "Pad0Down"],
-	 "jump": [KEY_F, KEY_0, KEY_ENTER, "Pad0Jump"], "act": [KEY_G, KEY_1, KEY_KP_1, KEY_PERIOD, KEY_KP_PERIOD, "Pad0Act"]},
+	{"left": [KEY_A, "TouchLeft", "Pad0Left"], "right": [KEY_D, "TouchRight", "Pad0Right"], "up": [KEY_W, "TouchUp", "Pad0Up"], "down": [KEY_S, "TouchDown", "Pad0Down"],
+	 "jump": [KEY_F, KEY_0, KEY_ENTER, "TouchJump", "Pad0Jump"], "act": [KEY_G, KEY_1, KEY_KP_1, KEY_PERIOD, KEY_KP_PERIOD, "TouchBox", "Pad0Act"]},
 	{"left": [KEY_LEFT, "Pad1Left"], "right": [KEY_RIGHT, "Pad1Right"], "up": [KEY_UP, "Pad1Up"], "down": [KEY_DOWN, "Pad1Down"],
 	 "jump": [KEY_K, KEY_UP, KEY_KP_0, KEY_KP_ENTER, "Pad1Jump"], "act": [KEY_L, "Pad1Act"]},
 ]
-const MENU_UP := [KEY_UP, KEY_W, "Pad0Up", "Pad1Up"]
-const MENU_DOWN := [KEY_DOWN, KEY_S, "Pad0Down", "Pad1Down"]
-const MENU_LEFT := [KEY_LEFT, KEY_A, "Pad0Left", "Pad1Left"]
-const MENU_RIGHT := [KEY_RIGHT, KEY_D, "Pad0Right", "Pad1Right"]
-const MENU_OK := [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_Z, KEY_F, KEY_K, "Pad0Jump", "Pad1Jump"]
-const MENU_BACK := [KEY_ESCAPE, KEY_X, KEY_BACKSPACE, "Pad0Act", "Pad1Act"]
+const MENU_UP := [KEY_UP, KEY_W, "TouchUp", "Pad0Up", "Pad1Up"]
+const MENU_DOWN := [KEY_DOWN, KEY_S, "TouchDown", "Pad0Down", "Pad1Down"]
+const MENU_LEFT := [KEY_LEFT, KEY_A, "TouchLeft", "Pad0Left", "Pad1Left"]
+const MENU_RIGHT := [KEY_RIGHT, KEY_D, "TouchRight", "Pad0Right", "Pad1Right"]
+const MENU_OK := [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_Z, KEY_F, KEY_K, "TouchJump", "Pad0Jump", "Pad1Jump"]
+const MENU_BACK := [KEY_ESCAPE, KEY_X, KEY_BACKSPACE, "TouchBox", "Pad0Act", "Pad1Act"]
 
 const BOSS_SPECS := [
 	{"name": "Topo Gruñón", "hp": 5, "phase": 1, "kind": "mole"},
@@ -262,6 +269,29 @@ func _ready() -> void:
 	add_child(synth)
 	load_save()
 	synth.play_music("menu")
+	if OS.has_feature("web"):
+		var browser := JavaScriptBridge.get_interface("window")
+		web_touch_enabled = browser.chipdaleTouchEnabled == true
+		web_touch_callback = JavaScriptBridge.create_callback(_on_web_touch)
+		browser.chipdaleTouchInput = web_touch_callback
+
+func _on_web_touch(args: Array) -> void:
+	var control: String = args[0]
+	var down: bool = args[1]
+	if control == "mode":
+		web_touch_enabled = down
+		return
+	if down and state == "menu":
+		synth.unlock_music("menu")
+	if control == "pause":
+		if down:
+			if state == "story":
+				end_story()
+			elif state in ["playing", "paused"]:
+				toggle_pause()
+		return
+	if WEB_TOUCH_KEYS.has(control):
+		set_key(WEB_TOUCH_KEYS[control], down)
 
 func resize_web_frame() -> void:
 	var size := Vector2(get_window().size)
@@ -1760,7 +1790,7 @@ func end_story() -> void:
 	if d.is_valid():
 		d.call()
 
-const STORY_NEXT := [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_Z, KEY_X, KEY_F, KEY_G, KEY_K, KEY_L, "Pad0Jump", "Pad1Jump", "Pad0Act", "Pad1Act"]
+const STORY_NEXT := [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_Z, KEY_X, KEY_F, KEY_G, KEY_K, KEY_L, "TouchJump", "TouchBox", "Pad0Jump", "Pad1Jump", "Pad0Act", "Pad1Act"]
 
 func update_story() -> void:
 	story_t += DT
@@ -1829,7 +1859,7 @@ func draw_story() -> void:
 		left -= ln.length() + 1
 	if story_chars >= p["text"].length() and int(story_t * 3) % 2 == 0:
 		Art.R(fb, frame_width - 20, by + 48, 6, 2, "#f8c860"); Art.R(fb, frame_width - 19, by + 50, 4, 1, "#f8c860"); Art.R(fb, frame_width - 18, by + 51, 2, 1, "#f8c860")
-	text("ESC saltar", frame_width - 8, 6, "#8a8aa0", 1, 2)
+	text("II saltar" if web_touch_enabled else "ESC saltar", frame_width - 8, 6, "#8a8aa0", 1, 2)
 
 # ------------------------------------------------------------------ save
 func load_save() -> void:
@@ -2292,6 +2322,10 @@ func draw_main_menu() -> void:
 	draw_panel(layout_offset.x + 112, top + 82, W - 224, 68)
 	draw_options(menu_items(), top + MENU_OPTIONS_Y, menu_sel)
 	var help_lines := ["MOVER: flechas o WASD", "SALTAR: Z o Espacio", "CAJA (agarrar/tirar): X, 1 o punto", "Abajo con caja: esconderse · ESC pausa"] if num_players == 1 else ["J1: WASD mover · F saltar · G,1,. caja", "J2: flechas mover · K saltar · L caja", "CAJA: agarrar/tirar · Abajo: esconderse", "ESC pausa · M sonido · Teclado o mando"]
+	if web_touch_enabled:
+		help_lines = ["CRUCETA: mover", "A: saltar   B: agarrar o lanzar caja", "Abajo con caja: esconderse   II: pausa"]
+		if num_players == 2:
+			help_lines.append("MANDO TACTIL: J1   J2: teclado o mando")
 	for i in help_lines.size():
 		PixelFont.draw_mini(fb, help_lines[i], int(frame_width / 2.0), top + 158 + i * 9, Art.C("#c8c8d8" if i < 3 else "#a8a8b8"), 1)
 
@@ -2307,7 +2341,8 @@ func draw_level_select() -> void:
 		Art.R(fb, cx, cy, 48, 40, "#2a2a3a" if locked else "#483080")
 		text("%d" % (i + 1), cx + 24, cy + 6, "#a8a8b8" if locked else "#f8f8f8", 2, 1)
 		text(SHORT_NAMES[i].substr(0, 7), cx + 24, cy + 28, "#a8a8b8" if locked else "#b8e2ff", 1, 1)
-	text("Flechas elegir · Z jugar · X volver", frame_width / 2.0, top + 170, "#a8a8b8", 1, 1)
+	var hint := "Cruceta elegir · A jugar · B volver" if web_touch_enabled else "Flechas elegir · Z jugar · X volver"
+	text(hint, frame_width / 2.0, top + 170, "#a8a8b8", 1, 1)
 
 func draw_intro() -> void:
 	# epic chapter card: letterbox, roman numeral, title sliding in

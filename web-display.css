@@ -1,0 +1,132 @@
+body {
+	--pad-cell: clamp(40px, 11vw, 50px);
+	--action-size: clamp(54px, 15vw, 66px);
+	--control-gap: clamp(8px, 2.5vw, 16px);
+	--safe-bottom: env(safe-area-inset-bottom, 0px);
+	--controller-height: calc(3 * var(--pad-cell) + 16px + var(--safe-bottom));
+	position: relative;
+	height: 100vh;
+	height: 100dvh;
+}
+
+#canvas {
+	width: 100%;
+	height: 100%;
+	image-rendering: pixelated;
+}
+
+.touch-mode #canvas {
+	height: calc(100% - var(--controller-height));
+}
+
+.touch-controls {
+	position: absolute;
+	inset: auto 0 0;
+	box-sizing: border-box;
+	height: var(--controller-height);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 8px max(12px, env(safe-area-inset-right, 0px))
+		calc(8px + var(--safe-bottom)) max(12px, env(safe-area-inset-left, 0px));
+	background: linear-gradient(180deg, #18182d, #0b0c17);
+	box-shadow: inset 0 1px #ffffff1a;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.touch-controls[hidden] {
+	display: none;
+}
+
+.touch-controls button {
+	padding: 0;
+	border: 1px solid #ffffff52;
+	color: #fff;
+	font: 700 16px system-ui, sans-serif;
+	touch-action: none;
+}
+
+.touch-controls button:focus-visible {
+	outline: 2px solid #ffdf86;
+	outline-offset: 2px;
+}
+
+.touch-pad {
+	display: grid;
+	grid-template: repeat(3, var(--pad-cell)) / repeat(3, var(--pad-cell));
+	border-radius: 16px;
+	background: #ffffff06;
+}
+
+.touch-pad button, .touch-pad-center {
+	display: grid;
+	place-items: center;
+	background: #bac4e440;
+}
+
+.touch-pad [data-control="up"] {
+	grid-area: 1 / 2;
+	border-bottom: 0;
+	border-radius: 8px 8px 0 0;
+}
+
+.touch-pad [data-control="left"] {
+	grid-area: 2 / 1;
+	border-right: 0;
+	border-radius: 8px 0 0 8px;
+}
+
+.touch-pad-center {
+	grid-area: 2 / 2;
+}
+
+.touch-pad [data-control="right"] {
+	grid-area: 2 / 3;
+	border-left: 0;
+	border-radius: 0 8px 8px 0;
+}
+
+.touch-pad [data-control="down"] {
+	grid-area: 3 / 2;
+	border-top: 0;
+	border-radius: 0 0 8px 8px;
+}
+
+.touch-pause {
+	width: 44px;
+	height: 44px;
+	border-radius: 9px;
+	background: #bac4e426;
+}
+
+.touch-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--control-gap);
+}
+
+.touch-actions button {
+	width: var(--action-size);
+	height: var(--action-size);
+	border-radius: 50%;
+	background: #a8415b85;
+	font-size: 23px;
+}
+
+.touch-actions button:last-child {
+	background: #c65560a6;
+}
+
+.touch-controls button.is-held {
+	background: #d17a63;
+	border-color: #ffddad;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+	body {
+		--pad-cell: clamp(32px, 9vh, 42px);
+	}
+}
