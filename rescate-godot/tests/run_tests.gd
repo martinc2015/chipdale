@@ -264,7 +264,8 @@ func run() -> void:
 	backdrop_prop_checks()
 	audit_fix_checks()
 	door_key_checks()
-	boss_gate_checks()
+	boss_gate_checks(0)
+	boss_gate_checks(1)
 	key1_box_checks()
 
 	print("\n".join(results))
@@ -703,35 +704,45 @@ func audit_fix_checks() -> void:
 	m.update_boss(g, m.DT)
 	check("invulnerable boss stomp gives no damage/bounce", b.hp == hp0 and p.vy != -360.0, "(hp %d->%d vy %.1f)" % [hp0, b.hp, p.vy])
 
-func boss_gate_checks() -> void:
-	# Level 1 guardian gate: solid until the boss dies, then the exit opens.
-	start(1, 0)
+func boss_gate_checks(level_index: int) -> void:
+	start(1, level_index)
 	var g = m.game
 	var p = g.players[0]
 	p.invuln = 999
 	g.enemies.clear()
+	g.boss_active = true
 	var gx: int = g.gate_tx * 16
-	check("level 1 has a boss gate", g.gate_tx > 0 and m.is_solid(m.tile_at(g.level, g.gate_tx, 5)), "(tx %d)" % g.gate_tx)
-	p.x = gx - 48
-	p.y = 11 * 16 - p.h
+	var label := "level %d boss gate" % (level_index + 1)
+	check(label + " exists", g.gate_tx > 0 and m.tile_at(g.level, g.gate_tx, 5) == "!", "(tx %d)" % g.gate_tx)
+	var floor_y: int = m.floor_top(g.level, g.gate_tx - 1) * 16
+	p.x = gx - 24
+	p.y = floor_y - p.h
 	p.vx = 0; p.vy = 0
 	frames(6)
 	down(KEY_RIGHT); frames(90); up(KEY_RIGHT)
-	check("boss gate blocks the exit until the boss dies", p.x + p.w <= gx + 1, "(x %.1f gate %d)" % [p.x, gx])
+	check(label + " blocks the exit until the boss dies", is_equal_approx(p.box().end.x, float(gx)) and g.exit == null, "(x %.1f gate %d)" % [p.x, gx])
+	if level_index == 1:
+		# The top of the staircase is high enough to jump above the map.
+		p.x = 162 * 16 + 7
+		p.y = 3 * 16 - p.h - p.by
+		p.vx = p.speed
+		p.vy = 0
+		p.on_ground = true
+		down(KEY_RIGHT); down(KEY_Z); frames(45); up(KEY_Z); up(KEY_RIGHT)
+		check(label + " blocks jumps above the map", p.box().end.x <= gx)
 	var b = g.boss
-	g.boss_active = true
 	while b.alive:
 		b.invuln = 0
 		m.damage_boss(g, b, 999, p)
 		frames(2)
 	frames(4)
-	check("boss death removes the gate", not m.is_solid(m.tile_at(g.level, g.gate_tx, 5)) and g.gate_open, "(open %s)" % str(g.gate_open))
-	p.x = gx - 40
-	p.y = 11 * 16 - p.h
+	check(label + " opens when the boss dies", m.tile_at(g.level, g.gate_tx, 5) == "." and g.gate_open and g.exit != null)
+	p.x = gx - 24
+	p.y = floor_y - p.h
 	p.vx = 0; p.vy = 0
 	frames(6)
 	down(KEY_RIGHT); frames(45); up(KEY_RIGHT)
-	check("player can pass after defeating the boss", p.x > gx + 8, "(x %.1f gate %d)" % [p.x, gx])
+	check(label + " lets the player pass after defeating the boss", p.x > gx + 8, "(x %.1f gate %d)" % [p.x, gx])
 
 func key1_box_checks() -> void:
 	# Key "1" (and numpad 1) also grab/throw crates, same as X in 1P and G for J1 in 2P.

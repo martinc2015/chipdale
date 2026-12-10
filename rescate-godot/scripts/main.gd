@@ -371,8 +371,11 @@ func tick() -> void:
 
 # ------------------------------------------------------------------ level loading
 func tile_at(lvl: Dictionary, tx: int, ty: int) -> String:
-	if ty < 0 or ty >= lvl["height"] or tx < 0 or tx >= lvl["width"]:
+	if tx < 0 or tx >= lvl["width"]:
 		return "."
+	if ty < 0 or ty >= lvl["height"]:
+		# A closed gate still blocks players who jump above the map.
+		return "!" if lvl["map"][0][tx] == "!" else "."
 	return lvl["map"][ty][tx]
 
 func is_solid(ch: String) -> bool:
