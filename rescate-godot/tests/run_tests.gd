@@ -70,6 +70,20 @@ func run() -> void:
 	m._input(mb)
 	check("mouse cannot drive the menu", m.menu_sel == 1 and m.state == "menu")
 	check("mouse cursor is visible (unused by game)", Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "(mode %d)" % Input.mouse_mode)
+	# a click outside the menu panel starts the menu music; one inside does not
+	m.synth.stop_music()
+	var mb_in := InputEventMouseButton.new()
+	mb_in.button_index = MOUSE_BUTTON_LEFT
+	mb_in.pressed = true
+	mb_in.position = Vector2(192, 100)
+	m._input(mb_in)
+	check("click inside panel does not start music", m.synth.current_music != "menu")
+	var mb_out := InputEventMouseButton.new()
+	mb_out.button_index = MOUSE_BUTTON_LEFT
+	mb_out.pressed = true
+	mb_out.position = Vector2(30, 30)
+	m._input(mb_out)
+	check("click outside panel starts menu music", m.synth.current_music == "menu" and m.synth.music_player.playing, "(track %s playing %s)" % [m.synth.current_music, str(m.synth.music_player.playing)])
 	m.menu_sel = 0
 
 	# every level theme from the original soundtrack must render and be audible

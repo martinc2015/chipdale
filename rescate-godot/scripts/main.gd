@@ -272,6 +272,12 @@ func _input(event: InputEvent) -> void:
 			if (code == KEY_ESCAPE or code == KEY_P) and (state == "playing" or state == "paused"):
 				toggle_pause()
 				just[code] = false
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and state == "menu":
+		# a click outside the menu panel (112,82,160x68) only unlocks/starts the
+		# menu music (browser autoplay policies); the mouse never drives the menu
+		var p: Vector2 = event.position
+		if p.x < 112.0 or p.x > 272.0 or p.y < 82.0 or p.y > 150.0:
+			synth.unlock_music("menu")
 
 func set_key(code, down: bool) -> void:
 	if down and not keys.get(code, false):
@@ -1627,7 +1633,11 @@ func total_score() -> int:
 const MENU_OPTIONS_Y := 85.0
 
 func menu_items() -> Array:
-	return ["JUGAR", "JUGADORES: %d" % num_players, "NIVELES", "SONIDO: %s" % ("OFF" if synth.muted else "ON"), "SALIR DEL JUEGO"]
+	var items := ["JUGAR", "JUGADORES: %d" % num_players, "NIVELES", "SONIDO: %s" % ("OFF" if synth.muted else "ON")]
+	# browsers have no window to quit from: the web build omits the exit row
+	if not OS.has_feature("web"):
+		items.append("SALIR DEL JUEGO")
+	return items
 
 func menu_nav(count: int) -> void:
 	if pressed(MENU_UP):

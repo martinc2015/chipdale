@@ -198,6 +198,22 @@ func play_music(name: String) -> void:
 	if not muted:
 		music_player.play()
 
+# Called from a fresh user gesture (mouse click): starts the given track if it
+# is not already playing, so browsers that keep audio suspended until an
+# interaction begin the background music on that first click.
+func unlock_music(track := "") -> void:
+	if muted:
+		return
+	var name := track if track != "" else current_music
+	if name == "" or music_player.playing:
+		return
+	current_music = name
+	var stream = _get_music(name)
+	if stream == null:
+		return
+	music_player.stream = stream
+	music_player.play()
+
 func stop_music() -> void:
 	current_music = ""
 	music_player.stop()
