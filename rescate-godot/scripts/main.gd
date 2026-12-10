@@ -1863,7 +1863,7 @@ func update_story() -> void:
 			if story_i >= story.size():
 				end_story()
 
-func draw_story() -> void:
+func draw_story(over_level: bool) -> void:
 	if story.is_empty():
 		return
 	var p: Dictionary = story[story_i]
@@ -1875,10 +1875,13 @@ func draw_story() -> void:
 		chars = mini(chars, (frame_width - tx - 12) / 6)
 	var lines := wrap_text(p["text"], chars)
 	var box_height := maxi(58, text_top + lines.size() * 10 + 9) if phone_view_active else 58
-	# letterbox bars and the text box
-	Art.R(fb, 0, 0, frame_width, 18, "#000000")
+	# On phones, keep the arena visible behind a compact boss dialogue.
+	var cover_edges := not (web_phone_view and over_level)
+	if cover_edges:
+		Art.R(fb, 0, 0, frame_width, 18, "#000000")
 	var by := frame_height - box_height - 6.0
-	Art.R(fb, 0, by - 4, frame_width, frame_height - by + 4, "#000000")
+	if cover_edges:
+		Art.R(fb, 0, by - 4, frame_width, frame_height - by + 4, "#000000")
 	Art.R(fb, 6, by, frame_width - 12, box_height, "#2a1c10"); Art.R(fb, 7, by + 1, frame_width - 14, box_height - 2, "#100c14")
 	Art.R(fb, 6, by, frame_width - 12, 1, "#c89040"); Art.R(fb, 6, by + box_height - 1, frame_width - 12, 1, "#7a5420")
 	if who != "":
@@ -1942,7 +1945,8 @@ func text(t: String, x: float, y: float, col: String, scale := 1, align := 0) ->
 func render() -> void:
 	var story_bg: String = story[story_i]["bg"] if state == "story" and not story.is_empty() else ""
 	var show_level := game != null and (story_bg == "game" or state in ["intro", "playing", "paused", "gameover", "victory"])
-	var close_view := web_phone_view and (not show_level or game.players.size() == 1)
+	# The camera scale belongs to the session, not to a chapter or boss overlay.
+	var close_view := web_phone_view and (game == null or game.players.size() == 1)
 	if close_view != phone_view_active:
 		phone_view_active = close_view
 		resize_web_frame()
@@ -1961,7 +1965,7 @@ func render() -> void:
 		"menu": draw_main_menu()
 		"levelselect": draw_level_select()
 		"intro": draw_intro()
-		"story": draw_story()
+		"story": draw_story(show_level)
 		"playing":
 			if danger_t > 0:
 				draw_danger()
@@ -2010,8 +2014,9 @@ func render_game(g: Game) -> int:
 	var cam_x := floorf(clampf(g.cam_x - offset.x, 0, max_x))
 	var cam_y := floorf(clampf(g.cam_y - offset.y, minf(0, max_y), max_y))
 	draw_level_backdrop(lvl["theme"], cam_x, g.time)
-	ox = cam_x - (randf_range(-2, 2) if g.shake > 0 else 0.0)
-	oy = cam_y - (randf_range(-2, 2) if g.shake > 0 else 0.0)
+	var shake_view := g.shake > 0 and not web_phone_view
+	ox = cam_x - (randf_range(-2, 2) if shake_view else 0.0)
+	oy = cam_y - (randf_range(-2, 2) if shake_view else 0.0)
 	var x0 := int(cam_x / TILE) - 1
 	var x1 := int((cam_x + frame_width) / TILE) + 2
 	var y0 := int(cam_y / TILE) - 1
@@ -2394,8 +2399,11 @@ func draw_options(items: Array, y: float, sel: int) -> void:
 			text(">", frame_width / 2.0 - w / 2.0 - 10, y + i * 14, "#f8d858")
 
 func draw_main_menu() -> void:
+	if phone_view_active:
+		draw_phone_main_menu()
+		return
 	# logo
-	var top := layout_offset.y + (8 if phone_view_active else 0)
+	var top := layout_offset.y
 	var lift := sin(clock * 2.0) * 2.0 + top
 	for d in [[2, 2], [-1, 0], [1, 0], [0, -1], [0, 1]]:
 		text("RESCATE EN EL", frame_width / 2.0 + d[0], 20 + d[1] + lift, "#1c0c08", 2, 1)
@@ -2414,6 +2422,43 @@ func draw_main_menu() -> void:
 	for i in help_lines.size():
 		PixelFont.draw_mini(fb, help_lines[i], int(frame_width / 2.0), top + 158 + i * 9, Art.C("#c8c8d8" if i < 3 else "#a8a8b8"), 1)
 
+func draw_phone_options(items: Array, center: float, top: float, width: int) -> void:
+	for i in items.size():
+		var y := top + i * 22
+		var label: String = items[i]
+		if i == menu_sel:
+			Art.R(fb, center - width / 2.0 + 5, y - 3, width - 10, 20, "#48326a")
+		text(label, center, y, "#ffe090" if i == menu_sel else "#ffffff", 2, 1)
+
+func draw_phone_main_menu() -> void:
+	var wide := frame_width >= 440 and frame_height < 226
+	var tall := frame_height >= 226
+	var width := mini(frame_width - 16, 256)
+	if wide:
+		width = mini(width, floori(frame_width * 0.52))
+	var center := frame_width / 2.0
+	var logo_x := frame_width * 0.24 if wide else center
+	var panel_x := frame_width * 0.72 if wide else center
+	var items := menu_items()
+	var panel_height := 10 + items.size() * 22
+	var block_height := 89 + panel_height + 34 if tall else 58 + panel_height
+	var top := maxf(4, (frame_height - block_height) / 2.0)
+	var panel_y := (frame_height - panel_height) / 2.0 if wide else top + (89 if tall else 58)
+	var logo_y := panel_y - 6 if wide else top
+	text("RESCATE EN EL", logo_x, logo_y, "#f8c860", 2, 1)
+	text("BOSQUE", logo_x, logo_y + 19, "#f8a830", 3, 1)
+	if tall:
+		text("LA BELLOTA", logo_x, logo_y + 51, "#f8e8c0", 2, 1)
+		text("DE ÁMBAR", logo_x, logo_y + 68, "#f8e8c0", 2, 1)
+	else:
+		text("LA BELLOTA DE ÁMBAR", logo_x, logo_y + 44, "#f8e8c0", 1, 1)
+	draw_panel(panel_x - width / 2.0, panel_y, width, panel_height)
+	draw_phone_options(items, panel_x, panel_y + 8, width)
+	if tall or wide:
+		var help_y := logo_y + 68 if wide else panel_y + panel_height + 10
+		text("A: SALTAR / ELEGIR", logo_x, help_y, "#f8f0ff", 1, 1)
+		text("B: CAJAS / VOLVER", logo_x, help_y + 12, "#f8f0ff", 1, 1)
+
 func draw_level_select() -> void:
 	var top := layout_offset.y
 	var panel_width := mini(W - 48, frame_width - 24)
@@ -2423,7 +2468,7 @@ func draw_level_select() -> void:
 	var cell_width := step - 6 if narrow else 48
 	var first_x := panel_x + (panel_width - (4 * step + cell_width)) / 2
 	draw_panel(panel_x, top + 24, panel_width, 160)
-	text("SELECCION DE NIVEL", frame_width / 2.0, top + 34, "#f8d858", 1, 1)
+	text("NIVELES" if phone_view_active else "SELECCION DE NIVEL", frame_width / 2.0, top + 31 if phone_view_active else top + 34, "#f8d858", 2 if phone_view_active else 1, 1)
 	for i in GameData.LEVELS.size():
 		var cx := first_x + (i % 5) * step
 		var center := cx + cell_width / 2
@@ -2439,7 +2484,9 @@ func draw_level_select() -> void:
 		else:
 			text(label, center, cy + 28, color, 1, 1)
 	var hint := "Cruceta elegir · A jugar · B volver" if web_touch_enabled else "Flechas elegir · Z jugar · X volver"
-	text(hint, frame_width / 2.0, top + 170, "#a8a8b8", 1, 1)
+	if phone_view_active:
+		text(SHORT_NAMES[menu_sel], frame_width / 2.0, top + 154, "#ffe090", 2, 1)
+	text(hint, frame_width / 2.0, top + (173 if phone_view_active else 170), "#d8d8e8", 1, 1)
 
 func draw_intro() -> void:
 	# epic chapter card: letterbox, roman numeral, title sliding in
@@ -2488,6 +2535,12 @@ func draw_phone_intro(ch: Array, progress: float) -> void:
 		text(hint[i], center, top + 35 + (lines.size() + i) * 10, "#a8a8b8", 1, 1)
 
 func draw_danger() -> void:
+	if web_phone_view:
+		var width := PixelFont.width("¡PELIGRO!") + 20
+		var x := frame_width / 2.0 - width / 2.0
+		Art.R(fb, x, 68, width, 16, "#70232c")
+		text("¡PELIGRO!", frame_width / 2.0, 72, "#fff1bd", 1, 1)
+		return
 	# flashing alarm band when a guardian appears
 	var top := layout_offset.y
 	var on := int(danger_t * 8) % 2 == 0
@@ -2501,14 +2554,19 @@ func draw_danger() -> void:
 		text(game.boss.name.to_upper(), frame_width / 2.0, top + 126, "#f8d040", 1, 1)
 
 func draw_panel_menu(title: String, items: Array, lines: Array) -> void:
-	var h := 40 + lines.size() * 10 + items.size() * 14
+	var row_height := 22 if phone_view_active else 14
+	var h := 40 + lines.size() * 10 + items.size() * row_height
 	var y := (frame_height - h) / 2.0
 	var width := mini(W - 128, frame_width - 16)
 	draw_panel((frame_width - width) / 2, y, width, h)
 	text(title, frame_width / 2.0, y + 8, "#f8d858", 2, 1)
 	for i in lines.size():
 		text(lines[i], frame_width / 2.0, y + 28 + i * 10, "#f8f8f8", 1, 1)
-	draw_options(items, y + 30 + lines.size() * 10, menu_sel)
+	var options_y := y + 30 + lines.size() * 10
+	if phone_view_active:
+		draw_phone_options(items, frame_width / 2.0, options_y, width)
+	else:
+		draw_options(items, options_y, menu_sel)
 
 func wrap_text(t: String, max_chars: int) -> Array:
 	var out: Array = []
