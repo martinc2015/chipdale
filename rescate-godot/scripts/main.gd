@@ -5,6 +5,8 @@ extends Node2D
 
 const W := 384
 const H := 224
+const PHONE_PLAY_SIZE := Vector2i(224, 184)
+const PHONE_GROUND_PADDING := 40
 const TILE := 16
 const GRAVITY := 1500.0
 const MAX_FALL := 620.0
@@ -198,6 +200,8 @@ var manual := false    # tests drive the loop themselves
 var keys := {}
 var just := {}
 var web_touch_enabled := false
+var web_phone_view := false
+var phone_view_active := false
 var web_touch_callback: JavaScriptObject
 var render_pending := false
 var title_background: Image
@@ -274,6 +278,7 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		browser = JavaScriptBridge.get_interface("window")
 		web_touch_enabled = browser.chipdaleTouchEnabled == true
+		web_phone_view = browser.chipdalePhoneView == true
 	synth = Synth.new()
 	synth.use_baked_music = web_touch_enabled
 	add_child(synth)
@@ -290,6 +295,12 @@ func _on_web_touch(args: Array) -> void:
 		web_touch_enabled = down
 		synth.use_baked_music = down
 		return
+	if control == "phone":
+		web_phone_view = down
+		return
+	if control == "audio":
+		synth.unlock_music()
+		return
 	if down and state == "menu":
 		synth.unlock_music("menu")
 	if control == "pause":
@@ -304,11 +315,12 @@ func _on_web_touch(args: Array) -> void:
 
 func resize_web_frame() -> void:
 	var size := Vector2(get_window().size)
-	var zoom := minf(size.x / W, size.y / H)
+	var base_size := PHONE_PLAY_SIZE if phone_view_active else Vector2i(W, H)
+	var zoom := minf(size.x / base_size.x, size.y / base_size.y)
 	if zoom <= 0.0:
 		return
 	view.scale = Vector2(zoom, zoom)
-	var dimensions := Vector2i((size / zoom).ceil()).max(Vector2i(W, H))
+	var dimensions := Vector2i((size / zoom).ceil()).max(base_size)
 	if dimensions == fb.get_size():
 		return
 	frame_width = dimensions.x
@@ -317,6 +329,8 @@ func resize_web_frame() -> void:
 	fb = Image.create_empty(frame_width, frame_height, false, Image.FORMAT_RGBA8)
 	tex.set_image(fb)
 	pause_dither = Art.make_pause_dither(frame_width, frame_height)
+	if phone_view_active and game != null:
+		update_camera(game, 1.0)
 
 func _fix_title() -> void:
 	DisplayServer.window_set_title("Rescate en el Bosque")
@@ -1623,10 +1637,24 @@ func update_camera(g: Game, dt: float) -> void:
 	cy /= ps.size()
 	if ps.size() == 1:
 		cx += ps[0].dir * 24
+	if phone_view_active:
+		var phone_max_x := maxf(0, lvl["width"] * TILE - frame_width)
+		var phone_max_y := phone_camera_bottom(lvl)
+		var phone_min_y := minf(0, phone_max_y)
+		var t := minf(1.0, dt * 6)
+		var target_x := clampf(cx - frame_width / 2.0, 0, phone_max_x)
+		var target_y := clampf(cy - frame_height * 0.66, phone_min_y, phone_max_y)
+		g.cam_x = clampf(lerpf(g.cam_x, target_x, t), 0, phone_max_x)
+		g.cam_y = clampf(lerpf(g.cam_y, target_y, t), phone_min_y, phone_max_y)
+		return
 	var max_x: float = max(0, lvl["width"] * TILE - W)
 	var max_y: float = max(0, lvl["height"] * TILE - H)
 	g.cam_x = clampf(lerpf(g.cam_x, clampf(cx - W / 2.0, 0, max_x), min(1.0, dt * 6)), 0, max_x)
 	g.cam_y = clampf(lerpf(g.cam_y, clampf(cy - H / 2.0, 0, max_y), min(1.0, dt * 6)), 0, max_y)
+
+func phone_camera_bottom(lvl: Dictionary) -> float:
+	var padding := PHONE_GROUND_PADDING if frame_height > frame_width else 0
+	return lvl["height"] * TILE - frame_height + padding
 
 func complete_level(g: Game) -> void:
 	if g.completed:
@@ -1908,12 +1936,20 @@ func text(t: String, x: float, y: float, col: String, scale := 1, align := 0) ->
 	PixelFont.draw(fb, t, int(x), int(y), Art.C(col), scale, align, Color(0, 0, 0, 1))
 
 func render() -> void:
+	var close_view := web_phone_view and game != null and game.players.size() == 1 \
+		and state in ["playing", "paused", "gameover", "victory"]
+	if close_view != phone_view_active:
+		phone_view_active = close_view
+		resize_web_frame()
+		if not phone_view_active and game != null:
+			update_camera(game, 1.0)
 	ox = 0; oy = 0
+	var message_y := 50
 	var story_bg: String = story[story_i]["bg"] if state == "story" and not story.is_empty() else ""
 	if state == "story" and story_bg != "game":
 		StoryArt.draw_scene(fb, story_bg, story_t, S)
 	elif game != null and state in ["playing", "paused", "intro", "gameover", "victory", "story"]:
-		render_game(game)
+		message_y = maxi(message_y, render_game(game) + 4)
 	else:
 		render_menu_background()
 	ox = 0; oy = 0
@@ -1935,10 +1971,16 @@ func render() -> void:
 			fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
 			draw_panel_menu("¡VICTORIA!", ["VOLVER AL MENÚ"], ["Has rescatado el bosque", "y derrotado al Barón Mapache.", "Puntuación total: %d" % total_score()])
 	if msg_t > 0 and msg_text != "" and state != "story":
-		var w := PixelFont.width(msg_text) + 12
-		Art.R(fb, frame_width / 2.0 - w / 2.0, 50, w, 14, "#101018")
-		Art.R(fb, frame_width / 2.0 - w / 2.0, 50, w, 1, "#6a6c88"); Art.R(fb, frame_width / 2.0 - w / 2.0, 63, w, 1, "#6a6c88")
-		text(msg_text, frame_width / 2.0, 54, "#f8f8f8", 1, 1)
+		var lines := wrap_text(msg_text, (frame_width - 16) / 6) if phone_view_active else [msg_text]
+		var w := 0
+		for line in lines:
+			w = maxi(w, PixelFont.width(line) + 12)
+		var h := 14 + (lines.size() - 1) * 9
+		var x := (frame_width - w) / 2.0
+		Art.R(fb, x, message_y, w, h, "#101018")
+		Art.R(fb, x, message_y, w, 1, "#6a6c88"); Art.R(fb, x, message_y + h - 1, w, 1, "#6a6c88")
+		for i in lines.size():
+			text(lines[i], frame_width / 2.0, message_y + 4 + i * 9, "#f8f8f8", 1, 1)
 	tex.update(fb)
 
 func draw_level_backdrop(theme: String, cam_x: float, time: float) -> void:
@@ -1953,13 +1995,16 @@ func draw_level_backdrop(theme: String, cam_x: float, time: float) -> void:
 		mobile_backdrop_theme = theme
 	fb.blit_rect(mobile_backdrop, Rect2i(Vector2i.ZERO, size), Vector2i.ZERO)
 
-func render_game(g: Game) -> void:
+func render_game(g: Game) -> int:
 	var lvl: Dictionary = g.level
 	# Follow the existing camera while revealing the extra area around it.
 	var max_x := maxf(0, lvl["width"] * TILE - frame_width)
 	var max_y: float = lvl["height"] * TILE - frame_height
-	var cam_x := floorf(clampf(g.cam_x - layout_offset.x, 0, max_x))
-	var cam_y := floorf(clampf(g.cam_y - layout_offset.y, minf(0, max_y), max_y))
+	if phone_view_active:
+		max_y = phone_camera_bottom(lvl)
+	var offset := Vector2i.ZERO if phone_view_active else layout_offset
+	var cam_x := floorf(clampf(g.cam_x - offset.x, 0, max_x))
+	var cam_y := floorf(clampf(g.cam_y - offset.y, minf(0, max_y), max_y))
 	draw_level_backdrop(lvl["theme"], cam_x, g.time)
 	ox = cam_x - (randf_range(-2, 2) if g.shake > 0 else 0.0)
 	oy = cam_y - (randf_range(-2, 2) if g.shake > 0 else 0.0)
@@ -2091,9 +2136,11 @@ func render_game(g: Game) -> void:
 		if t["life"] >= 0.05:
 			text(t["text"], t["x"] - ox + 6, t["y"] - oy - 6, t["col"], 1, 1)
 	ox = 0; oy = 0
+	var boss_bar_y := draw_hud(g)
 	if g.boss != null and g.boss.alive and g.boss_active:
-		draw_boss_bar(g.boss)
-	draw_hud(g)
+		draw_boss_bar(g.boss, boss_bar_y)
+		return boss_bar_y + 22
+	return boss_bar_y
 
 const ITEM_GLOW := {"nut": ["#ffd060", 9, 0.26], "gem": ["#7af0ff", 12, 0.36], "heart": ["#ff7a9a", 11, 0.32]}
 
@@ -2265,7 +2312,7 @@ func put_ui(img: Image, x: float, y: float) -> void:
 	fb.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(int(x), int(y)))
 
 # floating cards: lives per player, acorns + score, chapter + time
-func draw_hud(g: Game) -> void:
+func draw_hud(g: Game) -> int:
 	var x := 3
 	for p in g.players:
 		var w: int = 22 + (34 if p.out else p.max_lives * 9) + 3
@@ -2298,23 +2345,24 @@ func draw_hud(g: Game) -> void:
 	var tm := "%d:%02d" % [secs / 60, secs % 60]
 	var w3 := 5 + PixelFont.width(chap) + 6 + PixelFont.width(name) + 8 + 10 + PixelFont.width(tm) + 5
 	var x3 := frame_width - 3 - w3
-	put_ui(FX.panel(w3, 17), x3, 3)
-	text(chap, x3 + 5, 8, "#f8d858")
+	var y3 := 22 if phone_view_active and x + w2 + 3 > x3 else 3
+	put_ui(FX.panel(w3, 17), x3, y3)
+	text(chap, x3 + 5, y3 + 5, "#f8d858")
 	var nx := x3 + 5 + PixelFont.width(chap) + 6
-	text(name, nx, 8, "#d8e8ff")
+	text(name, nx, y3 + 5, "#d8e8ff")
 	var cx := nx + PixelFont.width(name) + 8
-	put_ui(S["ui_clock"], cx, 7)
-	text(tm, cx + 10, 8, "#b8c8e0")
+	put_ui(S["ui_clock"], cx, y3 + 4)
+	text(tm, cx + 10, y3 + 5, "#b8c8e0")
+	return y3 + 21
 
 var boss_trail := 1.0
 
 # framed health bar: the lost part fades out slowly so every hit reads
-func draw_boss_bar(b: Boss) -> void:
+func draw_boss_bar(b: Boss, by: float) -> void:
 	var frac := clampf(float(b.hp) / b.max_hp, 0.0, 1.0)
 	boss_trail = frac if boss_trail < frac else move_toward(boss_trail, frac, DT * 0.5)
 	var bw := 170.0
 	var bx := round((frame_width - bw) / 2.0)
-	var by := 24.0
 	put_ui(FX.panel(int(bw) + 10, 22), bx - 5, by)
 	text(b.name.to_upper(), frame_width / 2.0, by + 3, "#f8e0b0", 1, 1)
 	var y := by + 12
@@ -2419,7 +2467,8 @@ func draw_danger() -> void:
 func draw_panel_menu(title: String, items: Array, lines: Array) -> void:
 	var h := 40 + lines.size() * 10 + items.size() * 14
 	var y := (frame_height - h) / 2.0
-	draw_panel(layout_offset.x + 64, y, W - 128, h)
+	var width := mini(W - 128, frame_width - 16)
+	draw_panel((frame_width - width) / 2, y, width, h)
 	text(title, frame_width / 2.0, y + 8, "#f8d858", 2, 1)
 	for i in lines.size():
 		text(lines[i], frame_width / 2.0, y + 28 + i * 10, "#f8f8f8", 1, 1)

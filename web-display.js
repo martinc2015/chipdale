@@ -156,15 +156,27 @@ document.addEventListener('visibilitychange', () => {
 
 function updateTouchMode() {
 	const enabled = coarsePointer.matches || Boolean(mobileDevice);
+	const phone = enabled && (/iPhone|iPod/.test(navigator.userAgent)
+		|| (navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 600));
 	if (!enabled) {
 		releaseAll();
 	}
 	window.chipdaleTouchEnabled = enabled;
+	window.chipdalePhoneView = phone;
 	controls.hidden = !enabled;
 	document.body.classList.toggle('touch-mode', enabled);
 	resizeCanvas();
 	sendControl('mode', enabled);
+	sendControl('phone', phone);
 }
 
+function unlockPhoneAudio(event) {
+	if (event.isTrusted && window.chipdalePhoneView && typeof window.chipdaleTouchInput === 'function') {
+		sendControl('audio', true);
+		window.removeEventListener('pointerup', unlockPhoneAudio, true);
+	}
+}
+
+window.addEventListener('pointerup', unlockPhoneAudio, true);
 coarsePointer.addEventListener('change', updateTouchMode);
 updateTouchMode();
