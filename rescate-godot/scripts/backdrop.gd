@@ -1,0 +1,757 @@
+# Detailed parallax backgrounds. Each theme's layers are painted once into looping strips
+# (dithered shading, rim light, atmospheric haze) and then only blitted every frame.
+# Animated bits (smoke, torches, blinking lights) and ambient particles are drawn on top.
+extends RefCounted
+class_name Backdrop
+
+const W := 384
+const H := 224
+const LW := 768   # every layer loops after this many pixels
+const BAYER := [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+
+static var _sets := {}
+static var _glows := {}
+
+static func C(s: String) -> Color:
+	return Art.C(s)
+
+static func _hash(x: int, s: int) -> int:
+	var v := (x * 73856093) ^ (s * 19349663) ^ 0x5bd1e995
+	return absi(v) % 1000
+
+static func _bay(x: int, y: int) -> float:
+	return (BAYER[(posmod(y, 4)) * 4 + posmod(x, 4)] + 0.5) / 16.0
+
+static func _rect(img: Image, x: float, y: float, w: float, h: float, col: Color) -> void:
+	if w <= 0 or h <= 0:
+		return
+	img.fill_rect(Rect2i(int(floor(x)), int(floor(y)), int(ceil(w)), int(ceil(h))), col)
+
+static func _px(img: Image, x: int, y: int, col: Color) -> void:
+	if x >= 0 and y >= 0 and x < img.get_width() and y < img.get_height():
+		img.set_pixel(x, y, col)
+
+# copies of x so a shape that crosses the loop seam is drawn on both ends
+static func _xs(x: float, w: float) -> Array:
+	var out := [x]
+	if x + w > LW:
+		out.append(x - LW)
+	if x < 0:
+		out.append(x + LW)
+	return out
+
+static func _ell(img: Image, cx: float, cy: float, rx: float, ry: float, col: Color) -> void:
+	for ox in _xs(cx - rx, rx * 2):
+		var c: float = ox + rx
+		var y0 := int(floor(cy - ry))
+		for y in range(y0, int(ceil(cy + ry)) + 1):
+			var dy := (y + 0.5 - cy) / ry
+			if absf(dy) > 1.0:
+				continue
+			var hw := rx * sqrt(1.0 - dy * dy)
+			var a: float = round(c - hw)
+			_rect(img, a, y, round(c + hw) - a, 1, col)
+
+# ------------------------------------------------------------------ painters
+# A hill/mountain line. hs: top y per column (float). pal: deep, shade, base, lit, hi.
+# The top band is shaded by slope (light from the upper left), the rest fades to deep.
+# light_hs: optional smoother outline used only for the shading (so small bumps don't stripe)
+static func _ridge(img: Image, hs: PackedFloat32Array, pal: Array, band: int, fade_at: int, light_hs := PackedFloat32Array()) -> void:
+	var lh := img.get_height()
+	var lhs := light_hs if light_hs.size() == LW else hs
+	for x in LW:
+		var top := int(hs[x])
+		if top >= lh:
+			continue
+		var slope: float = lhs[(x + 2) % LW] - lhs[posmod(x - 2, LW)]
+		var light := clampf(0.62 - slope * 0.3, 0.0, 1.0)
+		_px(img, x, top, pal[4] if light > 0.45 else pal[3])
+		var yb := mini(top + band, lh)
+		for y in range(top + 1, yb):
+			var l := light - float(y - top) / band * 0.55
+			var i := clampi(int(l * 2.0 + _bay(x, y)), 0, 2)
+			img.set_pixel(x, y, pal[1 + i])
+		# below the band: shade, then a dithered fade to deep
+		var f0 := maxi(yb, top + fade_at)
+		if f0 > yb:
+			_rect(img, x, yb, 1, f0 - yb, pal[1])
+		for y in range(f0, mini(f0 + 6, lh)):
+			img.set_pixel(x, y, pal[0] if float(y - f0) / 6.0 > _bay(x, y) else pal[1])
+		if f0 + 6 < lh:
+			_rect(img, x, f0 + 6, 1, lh - f0 - 6, pal[0])
+
+static func _wave(x: int, terms: Array) -> float:
+	var v := 0.0
+	for t in terms:
+		v += t[0] * sin(TAU * x * t[1] / LW + t[2])
+	return v
+
+# round tree: trunk + layered crown with leaf texture
+static func _tree(img: Image, x: float, base: float, s: float, pal: Dictionary) -> void:
+	var tw := maxf(2.0, 3.0 * s)
+	_rect(img, x - tw / 2.0, base - 16 * s, tw, 16 * s + 4, pal["trunk"])
+	_rect(img, x - tw / 2.0, base - 16 * s, 1, 16 * s + 4, pal["trunk_l"])
+	var rx := 11.0 * s
+	var ry := 10.0 * s
+	var cy := base - 16 * s - ry * 0.6
+	_ell(img, x + 1, cy + 2, rx + 1, ry + 1, pal["dark"])
+	_ell(img, x - 6 * s, cy + 3, rx * 0.6, ry * 0.6, pal["dark"])
+	_ell(img, x + 7 * s, cy + 3, rx * 0.62, ry * 0.6, pal["dark"])
+	_ell(img, x - 1, cy - 1, rx * 0.92, ry * 0.88, pal["base"])
+	_ell(img, x - 6 * s, cy + 1, rx * 0.5, ry * 0.5, pal["base"])
+	_ell(img, x - 3 * s, cy - 4 * s, rx * 0.5, ry * 0.42, pal["lit"])
+	for k in int(14 * s):
+		var hx := _hash(int(x) + k * 7, 11) % int(rx * 2) - int(rx)
+		var hy := _hash(int(x) + k * 13, 12) % int(ry * 2) - int(ry)
+		var px := int(x) + hx
+		var py := int(cy) + hy
+		if hx + hy < -2:
+			_px(img, posmod(px, LW), py, pal["hi"])
+		elif hx + hy > 4:
+			_px(img, posmod(px, LW), py, pal["dark"])
+
+# snowy pine: stacked tiers with snow on the upper-left of each
+static func _pine(img: Image, x: float, base: float, h: float, pal: Dictionary) -> void:
+	_rect(img, x - 1, base - 5, 3, 6, pal["trunk"])
+	var tiers := 4
+	for k in tiers:
+		var ty := base - 4 - (k + 1) * h / tiers
+		var tw := (tiers - k) * h / tiers * 0.55 + 3
+		for r in int(h / tiers) + 3:
+			var half := tw * (float(r) / (h / tiers + 3))
+			var yy := ty + r
+			_rect(img, x - half, yy, half * 2 + 1, 1, pal["base"])
+			_rect(img, x + half * 0.2, yy, half * 0.8 + 1, 1, pal["dark"])
+			if r < 3:
+				_rect(img, x - half, yy, half + 1, 1, pal["snow"])
+	_px(img, posmod(int(x), LW), int(base - 4 - h) - 1, pal["snow"])
+
+# building with lit windows. win: [lit color, lit top, dark, reflection], chance 0..1000
+static func _building(img: Image, x: float, w: float, top: float, bottom: float, pal: Dictionary, win: Array, chance: int, seed: int) -> void:
+	for ox in _xs(x, w):
+		_rect(img, ox, top, w, bottom - top, pal["body"])
+		_rect(img, ox, top, 1, bottom - top, pal["lit"])
+		_rect(img, ox + w - 3, top, 3, bottom - top, pal["shade"])
+		_rect(img, ox - 1, top - 2, w + 2, 2, pal["roof"])
+		var wy := top + 6
+		var row := 0
+		while wy < bottom - 8:
+			var wx: float = ox + 4
+			var col := 0
+			while wx < ox + w - 7:
+				var hsh := _hash(seed * 97 + row * 31 + col, 5)
+				if hsh < chance:
+					_rect(img, wx, wy, 3, 4, win[0]); _rect(img, wx, wy, 3, 1, win[1])
+				else:
+					_rect(img, wx, wy, 3, 4, win[2]); _px(img, posmod(int(wx), LW), int(wy), win[3])
+				wx += 7
+				col += 1
+			wy += 9
+			row += 1
+
+# fluffy cloud from overlapping puffs: shade underneath, light on top
+static func _cloud(img: Image, x: float, y: float, s: float, pal: Array) -> void:
+	var puffs := [[0, 0, 14, 8], [14, -5, 13, 10], [28, 0, 13, 8], [-12, 3, 9, 6], [38, 4, 8, 5]]
+	for p in puffs:
+		_ell(img, x + p[0] * s, y + p[1] * s + 3, p[2] * s, p[3] * s, pal[0])
+	for p in puffs:
+		_ell(img, x + p[0] * s - 1, y + p[1] * s, p[2] * s, p[3] * s * 0.9, pal[1])
+	for p in puffs:
+		_ell(img, x + p[0] * s - 3, y + p[1] * s - 3 * s, p[2] * s * 0.6, p[3] * s * 0.45, pal[2])
+	_rect(img, x - 14 * s, y + 6 * s, 66 * s, 3, pal[0])
+
+static func _line(img: Image, x0: float, y0: float, x1: float, y1: float, col: Color) -> void:
+	var n := int(maxf(absf(x1 - x0), absf(y1 - y0)))
+	for i in n + 1:
+		var t := float(i) / maxf(1.0, n)
+		_px(img, posmod(int(lerpf(x0, x1, t)), LW), int(lerpf(y0, y1, t)), col)
+
+# ------------------------------------------------------------------ cached light images
+# banded radial glow: a few soft rings, cheap to blend
+static func glow(r: int, col: String, strength := 0.35) -> Image:
+	var key := "%d|%s|%.2f" % [r, col, strength]
+	if _glows.has(key):
+		return _glows[key]
+	var img := Art.new_img(r * 2 + 1, r * 2 + 1)
+	var c := C(col)
+	for y in r * 2 + 1:
+		for x in r * 2 + 1:
+			var d := Vector2(x - r, y - r).length() / r
+			if d < 1.0:
+				var band: float = ceil((1.0 - d) * 4.0) / 4.0
+				img.set_pixel(x, y, Color(c.r, c.g, c.b, strength * band * band))
+	_glows[key] = img
+	return img
+
+static func _disc_img(r: int, col: String, alpha: float) -> Image:
+	var key := "disc|%d|%s|%.2f" % [r, col, alpha]
+	if _glows.has(key):
+		return _glows[key]
+	var img := Art.new_img(r * 2 + 1, r * 2 + 1)
+	var c := C(col)
+	for y in r * 2 + 1:
+		for x in r * 2 + 1:
+			if Vector2(x - r, y - r).length() <= r + 0.2:
+				img.set_pixel(x, y, Color(c.r, c.g, c.b, alpha))
+	_glows[key] = img
+	return img
+
+static func put(dst: Image, src: Image, x: float, y: float) -> void:
+	dst.blend_rect(src, Rect2i(Vector2i.ZERO, src.get_size()), Vector2i(int(round(x)), int(round(y))))
+
+static func put_center(dst: Image, src: Image, x: float, y: float) -> void:
+	put(dst, src, x - src.get_width() / 2.0, y - src.get_height() / 2.0)
+
+# ------------------------------------------------------------------ sets per theme
+static func _layer(h: int) -> Image:
+	return Art.new_img(LW, h)
+
+static func _haze(col: String, h: int, alpha: float) -> Image:
+	var img := Art.new_img(W, h)
+	var c := C(col)
+	for y in h:
+		var a := alpha * float(y) / h
+		img.fill_rect(Rect2i(0, y, W, 1), Color(c.r, c.g, c.b, a))
+	return img
+
+static func _theme_set(theme: String) -> Dictionary:
+	if not _sets.has(theme):
+		var set: Dictionary
+		match theme:
+			"forest": set = _forest()
+			"city": set = _city()
+			"factory": set = _factory()
+			"mountain": set = _mountain()
+			_: set = _fortress()
+		_prepare(set, theme)
+		_sets[theme] = set
+	return _sets[theme]
+
+# Speed-ups done once: bake the haze into the sky and the layers behind it, and split every
+# layer into a blended outline band plus a solid part that is simply copied.
+static func _prepare(set: Dictionary, theme: String) -> void:
+	var sky: Image = Scenery._make_sky(theme)
+	var done := []
+	var draw := []
+	for L in set["layers"]:
+		if L.has("haze"):
+			var hz: Image = L["haze"]
+			var hy: int = L["y"]
+			_bake_haze(sky, 0, hz, hy)
+			for P in done:
+				_bake_haze(P["img"], P["y"], hz, hy)
+			continue
+		done.append(L)
+		draw.append(L)
+	set["sky"] = sky
+	for L in draw:
+		_split(L)
+	_split(set["near"])
+	set["layers"] = draw
+
+static func _bake_haze(img: Image, y0: int, hz: Image, hy: int) -> void:
+	for r in img.get_height():
+		var sy := y0 + r
+		if sy < hy or sy >= hy + hz.get_height():
+			continue
+		var hc := hz.get_pixel(0, sy - hy)
+		if hc.a <= 0.0:
+			continue
+		var target := Color(hc.r, hc.g, hc.b, 1.0)
+		for x in img.get_width():
+			var c := img.get_pixel(x, r)
+			if c.a > 0.0:
+				var m := c.lerp(target, hc.a)
+				img.set_pixel(x, r, Color(m.r, m.g, m.b, c.a))
+
+static func _split(L: Dictionary) -> void:
+	var img: Image = L["img"]
+	var w := img.get_width()
+	var h := img.get_height()
+	var data := img.get_data()
+	var r0 := h
+	while r0 > 0:
+		var row := (r0 - 1) * w * 4
+		var full := true
+		for x in w:
+			if data[row + x * 4 + 3] != 255:
+				full = false
+				break
+		if not full:
+			break
+		r0 -= 1
+	var used := img.get_used_rect()
+	var top := used.position.y if used.size.y > 0 else r0
+	L["band"] = img.get_region(Rect2i(0, top, w, maxi(1, r0 - top))) if r0 > top else null
+	L["band_y"] = top
+	L["solid"] = img.get_region(Rect2i(0, r0, w, h - r0)) if r0 < h else null
+	L["solid_y"] = r0
+
+static func _clouds(pal: Array, n: int, s: float, seed: int) -> Image:
+	var img := _layer(90)
+	for k in n:
+		var x := float(k * LW / n + _hash(k, seed) % 60)
+		var y := 22.0 + _hash(k, seed + 1) % 34
+		_cloud(img, x, y, s * (0.8 + (_hash(k, seed + 2) % 40) / 100.0), pal)
+	return img
+
+static func _forest() -> Dictionary:
+	var far := _layer(150)
+	var hs := PackedFloat32Array()
+	var smooth := PackedFloat32Array()
+	hs.resize(LW)
+	smooth.resize(LW)
+	for x in LW:
+		# a distant tree line: rounded crowns on top of the hills
+		var cell := 12
+		var c := x % cell
+		var bump := -sqrt(maxf(0.0, 1.0 - pow((c - cell / 2.0) / (cell / 2.0), 2))) * (2.0 + _hash(x / cell, 4) % 3)
+		smooth[x] = 52.0 + _wave(x, [[12, 2, 0.0], [7, 5, 1.3], [3, 11, 2.0]])
+		hs[x] = smooth[x] + bump
+	_ridge(far, hs, [C("#98c8b4"), C("#90c0ac"), C("#9cccb4"), C("#acd8c0"), C("#c4e8d2")], 8, 22, smooth)
+	var mid := _layer(130)
+	var hm := PackedFloat32Array()
+	hm.resize(LW)
+	for x in LW:
+		hm[x] = 64.0 + _wave(x, [[10, 3, 0.5], [6, 7, 2.2], [2, 17, 0.7]])
+	_ridge(mid, hm, [C("#2a6a3a"), C("#357c42"), C("#46984e"), C("#5cb45a"), C("#88d47a")], 12, 30)
+	var tp := {"trunk": C("#6a4424"), "trunk_l": C("#8a5a30"), "dark": C("#1e6a32"), "base": C("#2e8a3e"), "lit": C("#4cae4a"), "hi": C("#8ad878")}
+	for k in 13:
+		var x := float(k * LW / 13 + _hash(k, 21) % 30)
+		var s := 0.85 + (_hash(k, 22) % 50) / 100.0
+		_tree(mid, x, hm[int(x) % LW] + 6, s, tp)
+	var near := _layer(60)
+	var bp := [C("#1c5a2c"), C("#267a36"), C("#3a9444"), C("#5ab452")]
+	for k in 22:
+		var x := float(k * LW / 22 + _hash(k, 31) % 20)
+		var r := 8.0 + _hash(k, 32) % 9
+		_ell(near, x, 44, r + 1, r * 0.8 + 1, bp[0])
+		_ell(near, x - 1, 43, r, r * 0.8, bp[1])
+		_ell(near, x - r * 0.35, 40 - r * 0.25, r * 0.5, r * 0.4, bp[2])
+		_px(near, posmod(int(x - r * 0.4), LW), int(37 - r * 0.3), bp[3])
+	_rect(near, 0, 48, LW, 12, bp[0])
+	for k in 40:
+		var gx := (k * 19 + _hash(k, 33) % 13) % LW
+		var gh := 5 + _hash(k, 34) % 7
+		_rect(near, gx, 48 - gh, 1, gh, bp[1])
+		_px(near, gx, 48 - gh, bp[3])
+	for k in 9:
+		var fx := (k * 83 + 40) % LW
+		var fc: Color = [C("#ff6a8a"), C("#ffd85a"), C("#f8f8f8")][k % 3]
+		_rect(near, fx, 38, 1, 8, bp[1])
+		_rect(near, fx - 1, 36, 3, 2, fc); _px(near, fx, 35, fc); _px(near, fx, 37, C("#ffb030"))
+	return {
+		"sky_body": ["sun", 306, 38],
+		"layers": [
+			{"img": _clouds([C("#b8d0ec"), C("#e8f2fc"), C("#ffffff")], 6, 1.0, 40), "f": 0.06, "y": 6, "drift": 5.0},
+			{"img": far, "f": 0.14, "y": 74},
+			{"haze": _haze("#dcf4f0", 60, 0.75), "y": 128},
+			{"img": mid, "f": 0.32, "y": 100},
+		],
+		"near": {"img": near, "f": 0.68, "y": H - 60},
+		"shafts": true,
+	}
+
+static func _city() -> Dictionary:
+	var far := _layer(160)
+	var fpal := {"body": C("#28305a"), "lit": C("#323c6c"), "shade": C("#222850"), "roof": C("#3a4676")}
+	var lights := []
+	var x := 0.0
+	var k := 0
+	while x < LW:
+		var w := 18.0 + _hash(k, 41) % 26
+		var top := 36.0 + _hash(k, 42) % 60
+		_building(far, x, w, top, 160, fpal, [C("#c8a860"), C("#e0c080"), C("#28305a"), C("#2e3864")], 90, k)
+		if _hash(k, 43) < 300:
+			_rect(far, x + w / 2.0, top - 12, 1, 10, C("#3a4676"))
+			lights.append([x + w / 2.0, top - 13, "blink", 0.74])
+		x += w + 2 + _hash(k, 44) % 6
+		k += 1
+	_rect(far, 0, 128, LW, 32, fpal["body"])
+	var mid := _layer(140)
+	var mpal := {"body": C("#3c4878"), "lit": C("#56649c"), "shade": C("#2e3862"), "roof": C("#4c5a8e")}
+	x = 10.0
+	k = 0
+	while x < LW - 30:
+		var w := 40.0 + _hash(k, 51) % 30
+		var top := 50.0 + _hash(k, 52) % 40
+		_building(mid, x, w, top, 140, mpal, [C("#ffd880"), C("#fff0b0"), C("#232a50"), C("#3a4678")], 330, k + 100)
+		_rect(mid, x - 1, top - 3, w + 2, 1, C("#1c1424"))
+		match _hash(k, 53) % 3:
+			0:
+				# water tank on legs
+				var tx := x + w * 0.6
+				_rect(mid, tx, top - 8, 1, 6, C("#2a2030")); _rect(mid, tx + 9, top - 8, 1, 6, C("#2a2030"))
+				_rect(mid, tx - 1, top - 20, 12, 12, C("#6a4a3a")); _rect(mid, tx - 1, top - 20, 2, 12, C("#8a6a4a"))
+				_rect(mid, tx - 2, top - 22, 14, 2, C("#4a3028")); _rect(mid, tx + 4, top - 25, 4, 3, C("#4a3028"))
+			1:
+				# neon sign with a soft glow
+				var nx := x + 6
+				var ny := top + 10
+				var nc: String = ["#ff5a8a", "#5af0ff", "#ffd040"][_hash(k, 54) % 3]
+				put(mid, glow(14, nc, 0.3), nx + 10 - 14, ny + 3 - 14)
+				_rect(mid, nx, ny, 22, 7, C("#1a1430")); _rect(mid, nx + 2, ny + 2, 18, 3, C(nc))
+				_rect(mid, nx + 2, ny + 2, 18, 1, C("#ffffff").lerp(C(nc), 0.4))
+			_:
+				_rect(mid, x + 6, top - 6, 10, 6, C("#5a6890")); _rect(mid, x + 6, top - 6, 10, 1, C("#7a88b0"))
+		x += w + 18 + _hash(k, 55) % 30
+		k += 1
+	_rect(mid, 0, 112, LW, 28, mpal["shade"])
+	var near := _layer(80)
+	var nlights := []
+	for i in 5:
+		var lx := 40.0 + i * LW / 5.0
+		put(near, glow(24, "#ffe0a0", 0.32), lx + 4 - 24, 8 - 24 + 4)
+		_rect(near, lx, 8, 3, 72, C("#1e2236")); _rect(near, lx, 8, 1, 72, C("#3a4060"))
+		_rect(near, lx - 2, 4, 10, 4, C("#1e2236")); _rect(near, lx, 8, 7, 2, C("#ffe8a0"))
+		_rect(near, lx - 3, 74, 9, 6, C("#1e2236"))
+	_rect(near, 0, 62, LW, 2, C("#1a1e30"))
+	for i in range(0, LW, 8):
+		_rect(near, i, 62, 1, 18, C("#1a1e30"))
+	return {
+		"sky_body": ["moon", 72, 42],
+		"layers": [
+			{"img": _clouds([C("#262c52"), C("#323a66"), C("#4a5488")], 4, 0.9, 60), "f": 0.05, "y": 14, "drift": 3.0},
+			{"img": far, "f": 0.12, "y": 64, "lights": lights},
+			{"haze": _haze("#b08aa8", 70, 0.6), "y": 134},
+			{"img": mid, "f": 0.3, "y": 84},
+		],
+		"near": {"img": near, "f": 0.7, "y": H - 80},
+	}
+
+static func _factory() -> Dictionary:
+	var far := _layer(160)
+	var fc := C("#5c6470")
+	var lights := []
+	var x := 0.0
+	var k := 0
+	while x < LW:
+		var w := 60.0 + _hash(k, 61) % 50
+		var top := 70.0 + _hash(k, 62) % 30
+		_rect(far, x, top, w, 160 - top, fc)
+		# saw-tooth roof
+		var tx := x
+		while tx < x + w - 10:
+			for r in 10:
+				_rect(far, tx + r, top - r, 12 - r, 1, fc)
+			tx += 14
+		for wy in [top + 12, top + 26]:
+			var wx := x + 5
+			while wx < x + w - 8:
+				_rect(far, wx, wy, 6, 3, C("#c89058") if _hash(int(wx), int(wy)) < 450 else C("#4a525c"))
+				wx += 11
+		if _hash(k, 63) < 700:
+			var cx := x + w * 0.7
+			var chh := 50.0 + _hash(k, 64) % 30
+			_rect(far, cx, top - chh, 9, chh, C("#545a66")); _rect(far, cx, top - chh, 2, chh, C("#6a7280"))
+			_rect(far, cx - 1, top - chh, 11, 3, C("#c84a3a")); _rect(far, cx - 1, top - chh + 6, 11, 2, C("#e8e0d8"))
+			lights.append([cx + 4, top - chh - 2, "smoke", 0.12])
+		x += w + 8 + _hash(k, 65) % 20
+		k += 1
+	_rect(far, 0, 126, LW, 34, fc)
+	var mid := _layer(130)
+	var mp := [C("#3e4650"), C("#5a646e"), C("#7a8694"), C("#98a4b0")]
+	x = 20.0
+	k = 0
+	while x < LW - 60:
+		var w := 36 + _hash(k, 71) % 18
+		var hh := 44 + _hash(k, 72) % 26
+		var top := 120.0 - hh
+		# tank: shaded from the lit left to the dark right, with a dome top
+		for c in w:
+			var l := 1.0 - float(c) / w
+			for y in range(int(top), 120):
+				var i := clampi(int(l * 3.0 + _bay(c, y) * 0.999), 0, 3)
+				mid.set_pixel(int(x) + c, y, mp[i])
+		_ell(mid, x + w / 2.0, top, w / 2.0, 5, mp[2])
+		_ell(mid, x + w / 2.0 - 4, top - 1, w / 3.0, 3, mp[3])
+		for ry in range(int(top) + 8, 118, 12):
+			for rx in range(int(x) + 3, int(x) + w - 2, 5):
+				_px(mid, rx, ry, mp[0])
+		_rect(mid, x + w - 8, top + 4, 1, 120 - top, C("#2e343c")); _rect(mid, x + w - 5, top + 4, 1, 120 - top, C("#2e343c"))
+		for ly in range(int(top) + 6, 120, 4):
+			_rect(mid, x + w - 8, ly, 4, 1, C("#2e343c"))
+		# pipe to the next tank
+		var py := 96.0 - _hash(k, 73) % 20
+		_rect(mid, x + w, py, 40, 6, mp[2]); _rect(mid, x + w, py, 40, 1, mp[3]); _rect(mid, x + w, py + 5, 40, 1, mp[0])
+		_rect(mid, x + w + 18, py - 1, 3, 8, mp[1])
+		# girder
+		var gx := x + w + 6
+		_rect(mid, gx, 106, 30, 2, C("#8a6a4a")); _rect(mid, gx, 118, 30, 2, C("#6a4a30"))
+		for d in range(0, 30, 10):
+			_line(mid, gx + d, 107, gx + d + 10, 118, C("#7a5a3a")); _line(mid, gx + d + 10, 107, gx + d, 118, C("#5a4028"))
+		x += w + 46 + _hash(k, 74) % 30
+		k += 1
+	_rect(mid, 0, 120, LW, 10, mp[0])
+	var near := _layer(50)
+	_rect(near, 0, 18, LW, 14, C("#4a525c")); _rect(near, 0, 18, LW, 3, C("#7a8694")); _rect(near, 0, 30, LW, 2, C("#2e343c"))
+	for i in range(0, LW, 64):
+		_rect(near, i, 15, 6, 20, C("#5a646e")); _rect(near, i, 15, 6, 2, C("#98a4b0"))
+	for i in range(30, LW, 192):
+		_rect(near, i + 3, 6, 2, 12, C("#2e343c"))
+		_ell(near, i + 4, 6, 6, 3, C("#a83028")); _ell(near, i + 4, 5, 4, 1.5, C("#e05848"))
+	_rect(near, 0, 32, LW, 18, C("#2e343c"))
+	return {
+		"sky_body": ["haze_sun", 92, 70],
+		"layers": [
+			{"img": far, "f": 0.12, "y": 64, "lights": lights},
+			{"haze": _haze("#b0a080", 70, 0.65), "y": 130},
+			{"img": mid, "f": 0.3, "y": 94},
+		],
+		"near": {"img": near, "f": 0.66, "y": H - 50},
+	}
+
+static func _mountain() -> Dictionary:
+	var far := _layer(170)
+	var hs := PackedFloat32Array()
+	hs.resize(LW)
+	for x in LW:
+		var v := 0.0
+		for p in [[192.0, 46.0, 0.0], [128.0, 26.0, 40.0], [64.0, 9.0, 13.0]]:
+			var f: float = fposmod(x + p[2], p[0]) / p[0]
+			v += (absf(f - 0.5) * 2.0) * p[1]
+		hs[x] = 18.0 + v
+	var ridge_pal := [C("#7088b0"), C("#7890b8"), C("#8ea8cc"), C("#a8c0e0"), C("#c8daf0")]
+	_ridge(far, hs, ridge_pal, 18, 40)
+	# snow caps above the snow line, jagged at the bottom
+	for x in LW:
+		var top := int(hs[x])
+		var line := 58 + _hash(x / 3, 81) % 7
+		if top < line:
+			var slope: float = hs[(x + 2) % LW] - hs[posmod(x - 2, LW)]
+			var sc := C("#f4fbff") if slope < 0.2 else C("#c4d6ee")
+			_rect(far, x, top, 1, line - top, sc)
+			if slope < 0.2:
+				_px(far, x, top, C("#ffffff"))
+	var mid := _layer(130)
+	var hm := PackedFloat32Array()
+	hm.resize(LW)
+	for x in LW:
+		hm[x] = 62.0 + _wave(x, [[9, 3, 1.0], [5, 8, 0.3]])
+	_ridge(mid, hm, [C("#a8bcd8"), C("#c0d0e8"), C("#d8e6f6"), C("#f0f8ff"), C("#ffffff")], 14, 34)
+	var pp := {"trunk": C("#5a3a24"), "base": C("#2e5a48"), "dark": C("#1e4034"), "snow": C("#f4fbff")}
+	for k in 20:
+		var x := float(k * LW / 20 + _hash(k, 91) % 25)
+		_pine(mid, x, hm[int(x) % LW] + 8, 26.0 + _hash(k, 92) % 16, pp)
+	var near := _layer(40)
+	for k in 14:
+		var x := float(k * LW / 14 + _hash(k, 93) % 30)
+		var r := 16.0 + _hash(k, 94) % 14
+		_ell(near, x, 34, r, 10, C("#c8dcf0"))
+		_ell(near, x - 2, 32, r - 2, 8, C("#f4fbff"))
+		_ell(near, x - r * 0.4, 28, r * 0.35, 2, C("#ffffff"))
+	_rect(near, 0, 34, LW, 6, C("#c8dcf0"))
+	return {
+		"sky_body": ["sun", 300, 34],
+		"layers": [
+			{"img": _clouds([C("#b8cce8"), C("#e8f2fc"), C("#ffffff")], 5, 0.95, 80), "f": 0.05, "y": 4, "drift": 7.0},
+			{"img": far, "f": 0.1, "y": 54},
+			{"haze": _haze("#f4fbff", 70, 0.7), "y": 124},
+			{"img": mid, "f": 0.3, "y": 94},
+		],
+		"near": {"img": near, "f": 0.66, "y": H - 40},
+	}
+
+static func _fortress() -> Dictionary:
+	var far := _layer(170)
+	var hs := PackedFloat32Array()
+	hs.resize(LW)
+	for x in LW:
+		hs[x] = 70.0 + _wave(x, [[14, 2, 0.0], [8, 5, 1.0], [3, 13, 2.2]])
+	_ridge(far, hs, [C("#24101e"), C("#2a1424"), C("#341a2e"), C("#422238"), C("#5a2e48")], 8, 20)
+	var lights := []
+	# distant castle towers
+	for k in 4:
+		var cx := 60.0 + k * LW / 4.0 + _hash(k, 101) % 60
+		var base := hs[int(cx) % LW] + 4
+		for t in [[-26, 50, 12], [0, 74, 16], [26, 56, 12]]:
+			var tx: float = cx + t[0] - t[2] / 2.0
+			var top: float = base - t[1]
+			_rect(far, tx, top, t[2], base - top, C("#301626"))
+			_rect(far, tx, top, 1, base - top, C("#40203a"))
+			for r in 10:
+				_rect(far, tx - 2 + r * 0.5, top - 10 + r, t[2] + 4 - r, 1, C("#2a1222"))
+			_rect(far, tx + t[2] / 2.0, top - 18, 1, 8, C("#2a1222"))
+			_rect(far, tx + t[2] / 2.0 + 1, top - 18, 5, 3, C("#a02030"))
+			_rect(far, tx + t[2] / 2.0 - 1, top + 14, 3, 4, C("#f0a040"))
+	var mid := _layer(130)
+	var wb := C("#4a2440")
+	var top := 70.0
+	_rect(mid, 0, top, LW, 130 - top, wb)
+	_rect(mid, 0, top, LW, 2, C("#6a3458"))
+	for x in range(0, LW, 12):
+		_rect(mid, x, top - 7, 7, 7, wb); _rect(mid, x, top - 7, 7, 1, C("#6a3458")); _rect(mid, x + 6, top - 7, 1, 7, C("#2e1428"))
+	for y in range(int(top) + 8, 130, 8):
+		var off := 0 if (y / 8) % 2 == 0 else 8
+		_rect(mid, 0, y, LW, 1, C("#3a1a34"))
+		for x in range(off, LW, 16):
+			_rect(mid, x, y - 7, 1, 7, C("#3a1a34"))
+	for k in 4:
+		var tx := 30.0 + k * LW / 4.0
+		_rect(mid, tx, 20, 40, 110, C("#552a4a")); _rect(mid, tx, 20, 2, 110, C("#74406a")); _rect(mid, tx + 36, 20, 4, 110, C("#341a30"))
+		for x in range(int(tx) - 2, int(tx) + 42, 8):
+			_rect(mid, x, 13, 5, 7, C("#552a4a")); _rect(mid, x, 13, 5, 1, C("#74406a"))
+		_ell(mid, tx + 20, 50, 6, 8, C("#1a0a14")); _rect(mid, tx + 14, 50, 12, 14, C("#1a0a14"))
+		_ell(mid, tx + 20, 51, 4, 6, C("#ff9a48")); _rect(mid, tx + 16, 51, 8, 12, C("#ff9a48")); _rect(mid, tx + 16, 57, 8, 1, C("#c86030"))
+		# banner
+		var bx := tx + 64
+		_rect(mid, bx, 80, 16, 30, C("#a02030")); _rect(mid, bx, 80, 2, 30, C("#c83a48")); _rect(mid, bx + 14, 80, 2, 30, C("#701420"))
+		for r in 6:
+			_rect(mid, bx + r, 110 + r, 16 - r * 2, 1, C("#a02030"))
+		_rect(mid, bx + 6, 88, 4, 4, C("#f0c040")); _rect(mid, bx + 7, 92, 2, 6, C("#f0c040"))
+		_rect(mid, bx - 2, 78, 20, 2, C("#c8a040"))
+		lights.append([tx + 106, 78, "torch", 0.3])
+		_rect(mid, tx + 104, 82, 4, 8, C("#3a2a2a"))
+	var near := _layer(60)
+	_rect(near, 0, 30, LW, 2, C("#140810")); _rect(near, 0, 50, LW, 10, C("#140810"))
+	for x in range(0, LW, 9):
+		_rect(near, x, 22, 2, 30, C("#140810"))
+		_rect(near, x - 1, 22, 4, 2, C("#140810")); _px(near, x, 20, C("#140810")); _px(near, x + 1, 21, C("#140810"))
+	return {
+		"sky_body": ["blood_moon", 300, 48],
+		"layers": [
+			{"img": _clouds([C("#3a1228"), C("#4a1830"), C("#6a2a44")], 4, 1.0, 120), "f": 0.05, "y": 18, "drift": 4.0},
+			{"img": far, "f": 0.12, "y": 54, "lights": []},
+			{"haze": _haze("#84304a", 60, 0.55), "y": 140},
+			{"img": mid, "f": 0.3, "y": 94, "lights": lights},
+		],
+		"near": {"img": near, "f": 0.68, "y": H - 60},
+	}
+
+# ------------------------------------------------------------------ drawing
+static func _blit_loop(dst: Image, src: Image, off: float, y: int, copy := false) -> void:
+	var x := -int(fposmod(off, LW))
+	var size := src.get_size()
+	while x < W:
+		if x + LW > 0:
+			if copy:
+				dst.blit_rect(src, Rect2i(Vector2i.ZERO, size), Vector2i(x, y))
+			else:
+				dst.blend_rect(src, Rect2i(Vector2i.ZERO, size), Vector2i(x, y))
+		x += LW
+
+static func _draw_layer(dst: Image, L: Dictionary, off: float) -> void:
+	if L["band"] != null:
+		_blit_loop(dst, L["band"], off, L["y"] + L["band_y"])
+	if L["solid"] != null:
+		_blit_loop(dst, L["solid"], off, L["y"] + L["solid_y"], true)
+
+static func _sky_body(img: Image, b: Array, cam_x: float, t: float) -> void:
+	var x: float = b[1] - cam_x * 0.02
+	var y: float = b[2]
+	match b[0]:
+		"sun":
+			put_center(img, glow(40, "#fff4b0", 0.4), x, y)
+			put_center(img, _disc_img(12, "#fff8d8", 1.0), x, y)
+			put_center(img, _disc_img(9, "#ffffff", 1.0), x - 1, y - 1)
+		"moon":
+			put_center(img, glow(34, "#c8c8f0", 0.28), x, y)
+			put_center(img, _disc_img(11, "#f0ecd0", 1.0), x, y)
+			put_center(img, _disc_img(3, "#d0ccb0", 1.0), x - 3, y - 2)
+			put_center(img, _disc_img(2, "#d0ccb0", 1.0), x + 4, y + 3)
+			put_center(img, _disc_img(1, "#d8d4b8", 1.0), x + 2, y - 5)
+		"haze_sun":
+			put_center(img, glow(46, "#f0c890", 0.35), x, y)
+			put_center(img, _disc_img(16, "#f0d0a0", 0.55), x, y)
+		_:
+			put_center(img, glow(48, "#f08060", 0.35), x, y)
+			put_center(img, _disc_img(17, "#f8c8a0", 1.0), x, y)
+			put_center(img, _disc_img(5, "#e0a888", 1.0), x - 5, y + 2)
+			put_center(img, _disc_img(3, "#e0a888", 1.0), x + 6, y - 6)
+
+static func _lights(img: Image, L: Dictionary, off: float, t: float) -> void:
+	if not L.has("lights"):
+		return
+	for li in L["lights"]:
+		var x: float = li[0] - fposmod(off, LW)
+		if x < -40:
+			x += LW
+		if x > W + 40:
+			continue
+		var y: float = L["y"] + li[1]
+		match li[2]:
+			"blink":
+				if int(t * 1.5 + li[0]) % 2 == 0:
+					put_center(img, glow(4, "#ff4040", 0.5), x, y)
+					Art.R(img, x, y, 1, 1, "#ff6060")
+			"smoke":
+				for k in 5:
+					var ph := fposmod(t * 0.22 + k / 5.0, 1.0)
+					var r := int(3 + ph * 9)
+					var a := 0.45 * (1.0 - ph)
+					put_center(img, _disc_img(r, "#8a8a90", snappedf(a, 0.05)), x + ph * 16 + sin(t + k) * 2, y - ph * 46)
+			"torch":
+				var fl := int(t * 10 + li[0]) % 3
+				put_center(img, glow(16 + fl, "#ffa040", 0.32), x, y)
+				Art.R(img, x - 2, y - 1, 5, 4, "#f06020")
+				Art.R(img, x - 1, y - 4 + (fl % 2), 3, 4, "#ffb040")
+				Art.R(img, x, y - 6 + fl % 2, 1, 3, "#fff0a0")
+
+static func draw_back(img: Image, theme: String, cam_x: float, t: float) -> void:
+	var set := _theme_set(theme)
+	img.blit_rect(set["sky"], Rect2i(0, 0, W, H), Vector2i.ZERO)
+	_sky_body(img, set["sky_body"], cam_x, t)
+	for L in set["layers"]:
+		var off: float = cam_x * L["f"] + t * L.get("drift", 0.0)
+		_draw_layer(img, L, off)
+		_lights(img, L, off, t)
+
+static func draw_front(img: Image, theme: String, cam_x: float, t: float) -> void:
+	var set := _theme_set(theme)
+	var N: Dictionary = set["near"]
+	_draw_layer(img, N, cam_x * N["f"])
+	if set.get("shafts", false):
+		put(img, _shafts(), -fposmod(cam_x * 0.08, 180.0), 0)
+
+# soft diagonal light shafts for the sunny forest
+static func _shafts() -> Image:
+	if _glows.has("shafts"):
+		return _glows["shafts"]
+	var img := Art.new_img(W + 180, 120)
+	for y in 120:
+		var a := 0.1 * (1.0 - float(y) / 120.0)
+		for x in W + 180:
+			var u := posmod(x + int(y * 0.7), 180)
+			if u < 22:
+				img.set_pixel(x, y, Color(1.0, 0.97, 0.8, a if u > 4 and u < 18 else a * 0.5))
+	_glows["shafts"] = img
+	return img
+
+# ambient particles in front of everything (screen space, no state)
+static func ambient(img: Image, theme: String, cam_x: float, t: float) -> void:
+	match theme:
+		"forest":
+			for k in 10:
+				var x := fposmod(k * 97.0 + t * (10 + k % 4 * 4) - cam_x * 0.9 + sin(t * 1.3 + k) * 12, W + 20) - 10
+				var y := fposmod(k * 53.0 + t * (16 + k % 3 * 5), H + 20) - 10
+				var col: String = ["#7ad86a", "#c8d850", "#f0a040"][k % 3]
+				if int(t * 3 + k) % 2 == 0:
+					Art.R(img, x, y, 2, 1, col)
+				else:
+					Art.R(img, x, y, 1, 2, col)
+		"city":
+			for k in 8:
+				var x := fposmod(k * 131.0 + t * 6 - cam_x * 0.8, W)
+				var y := fposmod(k * 71.0 - t * 4 + sin(t + k) * 6, H)
+				Art.R(img, x, y, 1, 1, "#a8b0e0")
+		"factory":
+			for k in 10:
+				var life := fposmod(t * 0.5 + k * 0.137, 1.0)
+				var x := fposmod(k * 113.0 - cam_x * 0.95 + sin(t * 2 + k) * 6, W)
+				var y := H - 20 - life * 150
+				if int(t * 12 + k) % 3 != 0:
+					Art.R(img, x, y, 1, 1, "#ffb040" if k % 2 else "#ffe080")
+		"mountain":
+			for k in 36:
+				var sp := 18.0 + (k % 3) * 10
+				var x := fposmod(k * 59.0 + t * (8 + k % 5) - cam_x * (0.7 + (k % 3) * 0.15) + sin(t * 1.5 + k) * 8, W + 10) - 5
+				var y := fposmod(k * 37.0 + t * sp, H + 10) - 5
+				var s := 2 if k % 3 == 2 else 1
+				Art.R(img, x, y, s, s, "#ffffff")
+		_:
+			for k in 14:
+				var life := fposmod(t * 0.3 + k * 0.071, 1.0)
+				var x := fposmod(k * 89.0 - cam_x * 0.9 + sin(t * 1.7 + k) * 10, W)
+				var y := H - 10 - life * 210
+				if int(t * 8 + k) % 4 != 0:
+					Art.R(img, x, y, 1, 1, "#ff8040" if k % 3 else "#ffd060")

@@ -1,1 +1,75 @@
-# chipdale
+# Rescate en el Bosque — La Bellota de Ámbar
+
+Plataformas 8-bit en Godot 4.7: dos ratones de campo, cajas para lanzar, 10 niveles,
+jefes guardianes (con barrera de energía que se abre solo al derrotarlos) y modo de 2 jugadores.
+Todo el arte, la música y los efectos se generan por código (no hay archivos de audio ni imágenes).
+
+## Jugar en la web
+
+La carpeta `plataformas-nes/` es el export Web de Godot. Servila con cualquier servidor estático,
+por ejemplo con GitHub Pages, o localmente:
+
+```
+python -m http.server 8060 --directory plataformas-nes
+```
+
+y abrí `http://127.0.0.1:8060`.
+
+## Jugar en Windows
+
+El ejecutable (`RescateEnElBosque.exe`, 104 MB) **no está en el repo** porque supera el límite
+de 100 MB por archivo de GitHub. Se publica como ZIP en **GitHub Releases**: descargalo,
+descomprimí la carpeta entera y ejecutá el `.exe` (el `.pck` tiene que quedar junto al `.exe`).
+
+## Controles
+
+| | Mover | Saltar | Caja (levantar/lanzar) |
+|---|---|---|---|
+| 1 jugador | Flechas o WASD | Z / Espacio | X / 1 |
+| J1 (2 jugadores) | WASD | F | G / 1 |
+| J2 (2 jugadores) | Flechas | K | L |
+
+Abajo con una caja en mano: esconderse. Arriba + lanzar: tiro vertical.
+En el cartel de la puerta: entrá con el botón de salto.
+ESC o P: pausa · M: sonido · Menús: flechas + Z/Enter (el mouse está deshabilitado).
+Funciona con hasta 2 mandos (A salta, B/X caja, Start pausa).
+
+## Estructura del repo
+
+```
+rescate-godot/      Proyecto Godot 4.7 (código y escenas)
+  scripts/          main.gd (lógica), game_data.gd (niveles), synth.gd (música/SFX), arte procedural
+  tests/            run_tests.gd, fuzz.gd, shots.gd, bench.gd, perf.gd
+  export_presets.cfg  Presets "Web" y "Windows Desktop"
+plataformas-nes/    Export Web listo para GitHub Pages (index.html, index.wasm, index.pck, ...)
+```
+
+No se suben (están en `.gitignore`): `tools/` (Godot local), `dist/` (build de Windows),
+`.godot/` (caché del editor), `.claude/` ni atajos `.lnk` (rutas de esta PC).
+
+## Compilar desde el código
+
+1. Descargá Godot **4.7.2** desde https://godotengine.org/download/windows/
+   y ponelo en `tools/godot/` (o abrilo desde donde lo tengas).
+2. Abrí la carpeta `rescate-godot/` en el editor y apretá F5, o usá `rescate-godot/jugar.bat`
+   (busca Godot en `../tools/godot`).
+3. Para exportar: menú Proyecto → Exportar. Los presets ya apuntan a
+   `../plataformas-nes/index.html` (Web) y `../dist/Rescate en el Bosque/RescateEnElBosque.exe` (Windows).
+
+## Pruebas
+
+```
+tools\godot\Godot_v4.7.2-stable_win64_console.exe --headless --audio-driver Dummy --path rescate-godot -s tests/run_tests.gd
+tools\godot\Godot_v4.7.2-stable_win64_console.exe --headless --audio-driver Dummy --path rescate-godot -s tests/fuzz.gd
+```
+
+Estado: 85 chequeos OK y fuzz sin problemas en los 10 niveles (1 y 2 jugadores).
+
+## Nota sobre la subida a GitHub
+
+- El código y el export Web pesan ~39 MB en total, pero `plataformas-nes/index.wasm` (37,7 MB)
+  **supera el límite de 25 MB de la subida por la web de GitHub**: usá GitHub Desktop o `git push`.
+- Ningún archivo del repo debe superar 100 MB (límite duro de GitHub). Por eso el `.exe` de
+  Windows y el de Godot quedan fuera: el primero va en Releases y el segundo se descarga.
+
+Hecho con Godot Engine (licencia MIT, ver `dist/.../LICENCIA-GODOT.txt` en el ZIP de Windows).

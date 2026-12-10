@@ -1,0 +1,750 @@
+# Headless test run:  godot --headless --path . -s tests/run_tests.gd [-- shots_dir]
+# Drives the real game loop with simulated keys, checks gameplay rules and saves screenshots.
+extends SceneTree
+
+var m
+var results: Array = []
+var fails := 0
+var shots_dir := ""
+const TEST_SAVE := "user://test_save.json"
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 0:
+		shots_dir = args[0]
+		DirAccess.make_dir_recursive_absolute(shots_dir)
+	# start from a clean save of our own: the player's user://save.json is never touched
+	if FileAccess.file_exists(TEST_SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
+	m = load("res://main.tscn").instantiate()
+	m.save_path = TEST_SAVE
+	m.manual = true
+	m.story_enabled = false   # gameplay checks first; the story has its own checks at the end
+	root.add_child(m)
+	call_deferred("run")
+
+func check(name: String, ok: bool, info := "") -> void:
+	if not ok:
+		fails += 1
+	results.append(("OK   " if ok else "FAIL ") + name + " " + info)
+
+func frames(n: int) -> void:
+	for i in n:
+		m.tick()
+
+func down(k) -> void: m.set_key(k, true)
+func up(k) -> void: m.set_key(k, false)
+func tap(k) -> void:
+	down(k); frames(2); up(k); frames(1)
+func hold(k, n: int) -> void:
+	down(k); frames(n); up(k)
+
+func shot(name: String) -> void:
+	if shots_dir != "":
+		m.fb.save_png(shots_dir.path_join(name + ".png"))
+
+func start(players: int, level := 0) -> void:
+	m.num_players = players
+	m.start_level(level, false)
+	wait_playing()
+
+func wait_playing() -> void:
+	var n := 0
+	while m.state != "playing" and n < 400:
+		frames(1); n += 1
+
+func run() -> void:
+	frames(5)
+	shot("00-menu")
+	check("menu shows", m.state == "menu")
+	check("menu starts on JUGAR", m.menu_sel == 0 and m.menu_items()[0] == "JUGAR")
+	# mouse is disabled: pointer events must not move or activate menu rows
+	m.menu_sel = 1
+	var mm := InputEventMouseMotion.new()
+	mm.position = Vector2(192, 85)
+	m._input(mm)
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	mb.position = Vector2(192, 85)
+	m._input(mb)
+	check("mouse cannot drive the menu", m.menu_sel == 1 and m.state == "menu")
+	m.menu_sel = 0
+
+	# every level theme from the original soundtrack must render and be audible
+	var missing := []
+	var seen := {}
+	for def in GameData.LEVELS:
+		var nm: String = def["music"]
+		if seen.has(nm):
+			continue
+		seen[nm] = true
+		var st = m.synth._get_music(nm)
+		if st == null or st.data.size() < 2000:
+			missing.append(nm)
+	check("all level themes render", missing.is_empty(), str(missing))
+
+	# ---------------- single player
+	start(1)
+	check("level starts its own music", m.synth.current_music == "level1" and m.synth.music_player.playing, "(music %s)" % m.synth.current_music)
+	var g = m.game
+	var p = g.players[0]
+	check("1P loads", m.state == "playing" and g.players.size() == 1)
+	shot("01-L1-start")
+	frames(30)
+	var y0: float = p.y
+	var min_y := y0
+	down(KEY_Z)
+	for i in 60:
+		frames(1); min_y = min(min_y, p.y)
+	up(KEY_Z); frames(40)
+	check("full jump ~3.5 tiles", y0 - min_y > 50 and y0 - min_y < 70, "(%.1f px)" % (y0 - min_y))
+	var y1: float = p.y
+	min_y = y1
+	down(KEY_Z); frames(4); up(KEY_Z)
+	for i in 50:
+		frames(1); min_y = min(min_y, p.y)
+	check("short hop is lower", y1 - min_y < 40, "(%.1f px)" % (y1 - min_y))
+	frames(30)
+	var x0: float = p.x
+	hold(KEY_RIGHT, 60)
+	check("runs right", p.x - x0 > 90, "(%d px/s)" % int(p.x - x0))
+	frames(30)
+	var c = g.crates.filter(func(c): return not c.dead)[0]
+	c.x = p.x + 14; c.y = p.y; c.vy = 0
+	frames(10)
+	p.dir = 1
+	tap(KEY_X)
+	check("picks up crate", p.carrying != null)
+	shot("02-carrying")
+	down(KEY_DOWN); frames(5)
+	check("hides in crate", p.hiding)
+	shot("03-hiding")
+	var e = g.enemies.filter(func(e): return e.alive and e.type == "slime")[0]
+	e.x = p.x + 4; e.y = p.y
+	var lives: int = p.lives
+	frames(20)
+	check("hidden player is not hurt", p.lives == lives)
+	up(KEY_DOWN); frames(2)
+	p.invuln = 0
+	e.x = p.x + 70; e.y = p.y; e.stun = 3; p.dir = 1
+	tap(KEY_X); frames(30)
+	check("thrown crate kills enemy", not e.alive, "(score %d)" % p.score)
+	frames(60)
+	var rest = g.crates.filter(func(c): return not c.dead and not c.carried and c.on_ground)
+	if rest.size() > 0:
+		var c3 = rest[0]
+		p.x = c3.x; p.y = c3.y - 30; p.vy = 0
+		frames(40)
+		check("can stand on crate", p.on_ground and p.y < c3.y - 10)
+	var e2 = g.enemies.filter(func(e): return e.alive and e.type == "slime")[0]
+	p.invuln = 0; e2.speed = 0; p.x = e2.x; p.y = e2.y - 22; p.vy = 200
+	frames(5)
+	check("stomp kills and bounces", not e2.alive and p.vy < 0)
+	# pit: respawn near, not at the start
+	var pit := -1
+	for tx in range(30, g.level["width"] - 30):
+		var solid := false
+		for ty in g.level["height"]:
+			if m.is_solid(m.tile_at(g.level, tx, ty)):
+				solid = true
+		if not solid:
+			pit = tx
+			break
+	if pit > 0:
+		p.x = (pit - 6) * 16; p.y = 120; p.vy = 0; p.invuln = 0
+		frames(60)
+		var lb: int = p.lives
+		p.x = pit * 16 + 2; p.vx = 0
+		frames(90)
+		check("pit costs a life, respawn nearby", p.lives == lb - 1 and abs(p.x - pit * 16) < 120, "(x %d vs pit %d)" % [int(p.x / 16), pit])
+	var sp = g.items.filter(func(i): return i.type == "spring")[0]
+	p.invuln = 0; p.x = sp.x; p.y = sp.y - 20; p.vy = 50
+	var top: float = p.y
+	for i in 60:
+		frames(1); top = min(top, p.y)
+	check("spring reaches high route", top / 16.0 < sp.y / 16.0 - 7 and top > -4, "(top row %.1f)" % (top / 16.0))
+	shot("04-high-route")
+	var b = g.boss
+	p.invuln = 99; p.x = b.x - 170; p.y = b.y; frames(30)
+	check("boss activates", g.boss_active, "(%s / %s)" % [b.name, b.kind])
+	var hp: int = b.hp
+	b.invuln = 0
+	var c4 = g.crates.filter(func(c): return not c.dead and not c.carried)[0]
+	c4.x = b.x + 8; c4.y = b.y - 8; c4.vy = 0; c4.thrown = true; c4.vx = 200
+	frames(5)
+	check("crate damages boss", b.hp == hp - 1)
+	shot("05-boss")
+	m._input(_key_event(KEY_ESCAPE, true)); m._input(_key_event(KEY_ESCAPE, false)); frames(1)
+	check("pause", m.state == "paused")
+	shot("06-pause")
+	m._input(_key_event(KEY_ESCAPE, true)); m._input(_key_event(KEY_ESCAPE, false)); frames(1)
+	check("resume", m.state == "playing")
+
+	# ---------------- every level: beat the boss, take the exit
+	for lv in 10:
+		g = m.game
+		p = g.players[0]
+		p.lives = 5; p.invuln = 999
+		var n := "%02d" % (lv + 1)
+		p.x = int(g.level["width"] * 0.4) * 16; p.y = 20; p.vy = 0
+		frames(40)
+		shot("L%s-a-mid" % n)
+		b = g.boss
+		p.x = b.x - 170; p.y = 20; p.vy = 0
+		frames(30)
+		var k := 0
+		while b.alive and k < 80:
+			b.invuln = 0
+			var cs = g.crates.filter(func(c): return not c.dead and not c.carried)
+			if cs.is_empty():
+				break
+			var cc = cs[0]
+			cc.x = b.x + 8; cc.y = b.y - 8; cc.vy = 0; cc.thrown = true; cc.vx = 200
+			frames(6)
+			if k == 0:
+				shot("L%s-b-boss" % n)
+			k += 1
+		p.x = g.exit["x"]; p.y = g.exit["y"] + 16; p.vy = 0
+		frames(10)
+		hold(KEY_UP, 5)
+		frames(100)
+		var ok: bool = not b.alive and (m.state == "victory" or (m.game.index == lv + 1))
+		check("level %d playable" % (lv + 1), ok, "(%s / %s, routes %d)" % [b.name, b.kind, g.items.filter(func(i): return i.type == "spring").size()])
+		if not ok:
+			break
+		wait_playing()
+	check("final -> victory", m.state == "victory", "(%s)" % m.state)
+	shot("07-victory")
+	var save := FileAccess.get_file_as_string(TEST_SAVE)
+	check("progress saved", save.contains("\"unlocked\":10"), save)
+
+	# ---------------- co-op
+	m.go_menu()
+	start(2)
+	g = m.game
+	check("2P loads two players", g.players.size() == 2 and g.players[1].skin == "hero2")
+	var a = g.players[0]
+	var b2 = g.players[1]
+	frames(20)
+	var ax: float = a.x
+	var bx: float = b2.x
+	hold(KEY_D, 30); hold(KEY_RIGHT, 30)
+	check("J1 WASD / J2 arrows", a.x > ax + 20 and b2.x > bx + 20)
+	shot("08-coop")
+	a.x = 100; b2.x = 700; frames(3)
+	check("players kept within one screen", abs(b2.x - a.x) <= 345, "(gap %d)" % int(b2.x - a.x))
+	a.x = 200; a.y = 100; frames(60)
+	b2.x = a.x; b2.y = a.y - 30; b2.vy = 0; frames(30)
+	check("J2 can stand on J1", b2.on_ground and b2.y < a.y - 10)
+	shot("09-coop-stack")
+	b2.lives = 1; b2.invuln = 0; m.hurt_player(g, b2); frames(120)
+	check("J2 out, game continues", b2.out and m.state == "playing")
+	a.lives = 1; a.invuln = 0; m.hurt_player(g, a); frames(120)
+	check("both out -> game over", m.state == "gameover")
+	shot("10-gameover")
+	regressions()
+	story_checks()
+	player_count_checks()
+	backdrop_prop_checks()
+	audit_fix_checks()
+	door_key_checks()
+	boss_gate_checks()
+	key1_box_checks()
+
+	print("\n".join(results))
+	print("RESULT: %d failed of %d" % [fails, results.size()])
+	quit(1 if fails > 0 else 0)
+
+# Bugs found by tests/fuzz.gd; each check keeps one of them fixed.
+func box_in_wall(lvl: Dictionary, r: Rect2) -> bool:
+	for t in m.tiles_overlapping(lvl, r.grow(-2)):
+		if m.is_solid(t[2]):
+			return true
+	return false
+
+func regressions() -> void:
+	m.go_menu()
+	var bad := []
+	for lv in 10:
+		m.num_players = 1
+		var g0 = m.load_level(lv)
+		if box_in_wall(g0.level, g0.boss.box()):
+			bad.append(lv + 1)
+	check("no boss spawns inside a wall", bad.is_empty(), str(bad))
+
+	start(1, 0)
+	var g = m.game
+	var p = g.players[0]
+	p.invuln = 99
+	g.enemies.clear()
+	frames(30)
+	hold(KEY_RIGHT, 40)
+	down(KEY_RIGHT); down(KEY_Z)
+	var x0: float = p.x
+	frames(1)
+	var air := 0
+	while air < 120:
+		frames(1); air += 1
+		if p.on_ground:
+			break
+	up(KEY_RIGHT); up(KEY_Z)
+	check("running jump clears a 5-tile gap", p.x - x0 >= 70, "(%.1f px)" % (p.x - x0))
+
+	var b = g.boss
+	g.boss_active = true
+	b.x = b.home_x; b.y = g.level["height"] * 16 + 200; b.vy = 100
+	frames(3)
+	check("boss that falls out comes back", b.y < g.level["height"] * 16 and b.alive, "(y %d)" % b.y)
+
+	var c = g.crates.filter(func(c): return not c.dead and not c.carried)[0]
+	# build a one-tile wall on flat ground and slide a crate into it
+	var wall := -1
+	var wy := -1
+	for tx in range(6, 60):
+		var gr: int = m.ground_row(g.level, tx)
+		if gr > 2 and gr == m.ground_row(g.level, tx + 1) and gr == m.ground_row(g.level, tx + 2) and m.tile_at(g.level, tx, gr - 1) == ".":
+			wall = tx + 2; wy = gr - 1
+			m.set_tile(g.level, wall, wy, "#")
+			break
+	check("found a spot for the wall test", wall > 0)
+	if wall > 0:
+		c.thrown = false; c.x = (wall - 1) * 16 + 1; c.y = wy * 16 + 1; c.vx = 160; c.vy = 0
+		frames(30)
+		check("sliding crate stops at walls", not box_in_wall(g.level, c.box()), "(tile %d,%d)" % [int(c.x / 16), int(c.y / 16)])
+
+	# level 3 boss arena has a diagonal brick wall: bodies used to slip in and climb inside it
+	start(1, 2)
+	var g3 = m.game
+	var p3 = g3.players[0]
+	p3.invuln = 999; g3.enemies.clear(); g3.boss.alive = false
+	var stuck := []
+	for row in range(4, 12):
+		for vx in [140.0, -140.0]:
+			p3.x = (157 if vx > 0 else 162) * 16 - (20 if vx > 0 else -20); p3.y = row * 16; p3.vy = 0
+			var cr = g3.crates.filter(func(c): return not c.dead and not c.carried)[0]
+			cr.x = p3.x; cr.y = p3.y - 20; cr.vx = vx * 2.5; cr.vy = 120; cr.thrown = true
+			for f in 40:
+				down(KEY_RIGHT if vx > 0 else KEY_LEFT)
+				if f % 9 == 0: tap(KEY_Z)
+				frames(1)
+				if box_in_wall(g3.level, p3.box()) or box_in_wall(g3.level, cr.box()):
+					stuck.append("row %d dir %d" % [row, sign(vx)])
+					break
+			up(KEY_RIGHT); up(KEY_LEFT)
+	check("nothing gets inside the diagonal wall", stuck.is_empty(), str(stuck))
+
+	var mp = g.platforms[0] if g.platforms.size() > 0 else null
+	if mp == null:
+		start(1, 6)   # mountain has moving platforms
+		g = m.game; p = g.players[0]; p.invuln = 99; g.enemies.clear()
+		mp = g.platforms[0]
+	p.x = mp["x"] + 16; p.y = mp["y"] - 120; p.vy = 600
+	frames(20)
+	check("fast fall lands on moving platform", p.on_ground and abs(p.y + p.by + p.h - mp["y"]) < 4, "(feet %.1f vs %.1f)" % [p.y + p.by + p.h, mp["y"]])
+
+	g.completed = true
+	g.complete_timer = 99
+	p.invuln = 0
+	var lv0: int = p.lives
+	m.hurt_player(g, p)
+	check("no damage after level complete", p.lives == lv0)
+	p.lives = 0
+	m.start_level(m.level_index, true)
+	check("next level never starts with 0 lives", m.game.players[0].lives >= 1, "(%d)" % m.game.players[0].lives)
+
+	# web: key events may arrive with only the key code (physical code 0)
+	start(1, 0)
+	var pw = m.game.players[0]
+	pw.invuln = 99; m.game.enemies.clear()
+	frames(30)
+	var yw: float = pw.y
+	var topw: float = pw.y
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_Z; ev.physical_keycode = 0; ev.pressed = true
+	m._input(ev)
+	for i in 30:
+		frames(1); topw = min(topw, pw.y)
+	var ev2 := InputEventKey.new()
+	ev2.keycode = KEY_Z; ev2.physical_keycode = 0; ev2.pressed = false
+	m._input(ev2)
+	frames(40)
+	check("jump works with key code only (web)", yw - topw > 50, "(%.1f px)" % (yw - topw))
+	var sp := InputEventKey.new()
+	sp.keycode = KEY_SPACE; sp.physical_keycode = KEY_SPACE; sp.pressed = true
+	m._input(sp)
+	topw = pw.y
+	for i in 30:
+		frames(1); topw = min(topw, pw.y)
+	sp = InputEventKey.new()
+	sp.keycode = KEY_SPACE; sp.physical_keycode = KEY_SPACE; sp.pressed = false
+	m._input(sp)
+	frames(40)
+	check("space jumps through the input event path", yw - topw > 50, "(%.1f px)" % (yw - topw))
+
+	m.show_game_over()
+	down(KEY_Z); frames(1); up(KEY_Z); frames(1)
+	check("game over ignores mashed jump", m.state == "gameover")
+	frames(50)
+	tap(KEY_ENTER)
+	check("game over menu still works", m.state == "intro")
+
+func story_checks() -> void:
+	m.story_enabled = true
+	m.go_menu()
+	frames(2)
+	m.num_players = 1
+	m.menu_sel = 0
+	tap(KEY_ENTER)
+	check("JUGAR opens the intro story", m.state == "story", m.state)
+	var seen := {}
+	var n := 0
+	while m.state == "story" and n < 40:
+		var bg: String = m.story[m.story_i]["bg"]
+		if not seen.has(bg):
+			frames(200)
+			shot("11-story-" + bg)
+			seen[bg] = true
+		tap(KEY_Z); tap(KEY_Z)
+		n += 1
+	check("intro story shows night, storm and dawn", seen.has("night") and seen.has("storm") and seen.has("dawn"), str(seen.keys()))
+	check("intro story leads to the chapter card", m.state == "intro", m.state)
+	frames(40)
+	shot("12-chapter-card")
+	wait_playing()
+	check("chapter card then the level", m.state == "playing" and m.level_index == 0)
+	var g = m.game
+	var p = g.players[0]
+	p.invuln = 999
+	p.x = g.boss.x - 170; p.y = 20; p.vy = 0
+	frames(30)
+	check("guardian talks before the fight", m.state == "story" and m.story[0]["who"] == "mole", m.state)
+	check("1P: Lila never answers a guardian", m.story.all(func(s): return s["who"] != "lila"), str(m.story))
+	var solo_ok := true
+	for i in 10:
+		for s in Story.boss_panels(i, true):
+			if s["who"] == "lila":
+				solo_ok = false
+	check("1P speeches for every guardian use Nico", solo_ok)
+	check("2P speeches keep Lila", Story.boss_panels(1, false).any(func(s): return s["who"] == "lila"))
+	frames(150)
+	shot("13-boss-talk")
+	tap(KEY_ESCAPE)
+	check("ESC skips to the fight with the alarm", m.state == "playing" and m.danger_t > 0, m.state)
+	frames(6)
+	shot("14-danger")
+	m.start_level(0, false)
+	wait_playing()
+	g = m.game
+	g.players[0].invuln = 999
+	g.players[0].x = g.boss.x - 170; g.players[0].y = 20
+	frames(30)
+	check("guardian does not repeat the speech on retry", m.state == "playing" and g.boss_active, m.state)
+	m.level_index = 9
+	m.on_level_complete()
+	check("last level plays the ending", m.state == "story" and m.story[0]["bg"] == "throne", m.state)
+	frames(120)
+	shot("15-ending-throne")
+	n = 0
+	while m.state == "story" and m.story[m.story_i]["bg"] != "ending" and n < 10:
+		tap(KEY_Z); tap(KEY_Z); n += 1
+	frames(200)
+	shot("16-ending")
+	tap(KEY_ESCAPE)
+	check("ending leads to the victory screen", m.state == "victory", m.state)
+	m.go_menu()
+	frames(30)
+	shot("17-title")
+
+func _key_event(code: int, pressed: bool) -> InputEventKey:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = code
+	ev.pressed = pressed
+	return ev
+
+# the game always opens in 1 player; 2 players is a choice on the title screen that is not remembered
+func player_count_checks() -> void:
+	var f := FileAccess.open(TEST_SAVE, FileAccess.WRITE)
+	f.store_string('{"unlocked": 3, "players": 2, "muted": false}')
+	f.close()
+	m.num_players = 1
+	m.load_save()
+	check("an old save with 2 players still opens in 1 player", m.num_players == 1, str(m.num_players))
+	m.go_menu()
+	frames(2)
+	check("title menu shows JUGADORES: 1 by default", m.menu_items()[1] == "JUGADORES: 1", str(m.menu_items()))
+	m.menu_sel = 1
+	tap(KEY_ENTER)
+	check("title menu switches to 2 players", m.num_players == 2 and m.menu_items()[1] == "JUGADORES: 2", str(m.menu_items()))
+	m.write_save()
+	check("2 players is not written to the save", not FileAccess.get_file_as_string(TEST_SAVE).contains("players"), FileAccess.get_file_as_string(TEST_SAVE))
+	check("the player's own save file is not touched by tests", m.save_path == TEST_SAVE)
+
+# The giant background props (pot, daisy, mushroom...) used to swap places
+# every 320 px of scrolling. Each one must slide smoothly and only wrap
+# around while it is completely off-screen.
+func backdrop_prop_checks() -> void:
+	var bad := []
+	var seen_visible := 0
+	for th in ["forest", "city", "factory", "mountain", "fortress"]:
+		var ext := {}
+		for v in 3:
+			var lo := 99999
+			var hi := -99999
+			var pc: Array = Scenery._prop_static(th, v)
+			if not pc.is_empty():
+				lo = int(pc[1])
+				hi = int(pc[1]) + (pc[0] as Image).get_width()
+			for t in [0.0, 1.3, 2.7]:
+				var tmp := Art.new_img(Scenery.W + 400, Scenery.H)
+				Scenery._pass = 2
+				Scenery._draw_prop(tmp, th, v, 200.0, Scenery.H - 16.0, t)
+				Scenery._pass = 0
+				var u := tmp.get_used_rect()
+				if u.size.x > 0:
+					lo = mini(lo, u.position.x - 200)
+					hi = maxi(hi, u.end.x - 200)
+			ext[v] = [lo, hi]
+		var prev: Array = Scenery.prop_slots(0.0)
+		for cam in range(1, 4000):
+			var cur: Array = Scenery.prop_slots(-cam * 0.5)
+			for k in cur.size():
+				var v: int = cur[k][1]
+				var x0: float = prev[k][0]
+				var x1: float = cur[k][0]
+				var e: Array = ext[v]
+				var vis0: bool = x0 + e[1] > 0 and x0 + e[0] < Scenery.W
+				var vis1: bool = x1 + e[1] > 0 and x1 + e[0] < Scenery.W
+				if vis1:
+					seen_visible += 1
+				if absf(x1 - x0) > 1.0 and (vis0 or vis1) and bad.size() < 5:
+					bad.append("%s prop %d jumps %d -> %d at cam %d" % [th, v, x0, x1, cam])
+			prev = cur
+	check("giant background props never jump or swap while on screen", bad.is_empty() and seen_visible > 0, str(bad))
+
+
+# The final door opens with Up and also with the jump keys (Enter, 0, Z...).
+func door_key_checks() -> void:
+	for key in [KEY_ENTER, KEY_0]:
+		m.go_menu()
+		start(1, 0)
+		var g2 = m.game
+		var b = g2.boss
+		var p = g2.players[0]
+		p.invuln = 999
+		while b.alive:
+			b.invuln = 0
+			m.damage_boss(g2, b, 999, p)
+			frames(2)
+		frames(4)
+		p.x = g2.exit["x"]; p.y = g2.exit["y"] + 16; p.vy = 0
+		frames(3)
+		down(key); frames(3); up(key)
+		check("final door opens with %s" % OS.get_keycode_string(key), g2.completed,
+			"(state %s)" % m.state)
+		frames(120)
+		wait_playing()
+
+
+# Checks for the 6 confirmed bugs from the static audit (fixed in main.gd).
+func audit_fix_checks() -> void:
+	# Bug 1: moving platforms - player must ride platform with current-frame delta (no 1-frame desync)
+	start(1, 6) # mountain has moving platforms
+	var g = m.game
+	var p = g.players[0]
+	p.invuln = 999
+	g.enemies.clear()
+	var mp = g.platforms[0]
+	# place player on platform and let settle
+	mp["x"] = mp["base_x"]
+	mp["y"] = mp["base_y"]
+	mp["prev_x"] = mp["x"]
+	mp["prev_y"] = mp["y"]
+	p.x = mp["x"] + 16
+	p.y = mp["y"] - 30
+	p.vx = 0
+	p.vy = 200
+	frames(30)
+	var on_ok: bool = p.on_ground
+	var rel0: float = p.x - mp["x"]
+	var drift := 0.0
+	for i in 120:
+		frames(1)
+		drift = maxf(drift, absf((p.x - mp["x"]) - rel0))
+		if not p.on_ground:
+			on_ok = false
+	check("moving platform carries player without 1-frame drift", on_ok and drift <= 2.0, "(drift %.2f on_ground=%s)" % [drift, str(on_ok)])
+
+	# Bug 2: pause/unpause keeps final-boss music for Baron (level 10)
+	start(1, 9)
+	g = m.game
+	p = g.players[0]
+	p.invuln = 999
+	g.enemies.clear()
+	p.x = g.boss.x - 170; p.y = 20; p.vy = 0
+	frames(40) # activate boss / story skip context
+	# If story was shown (it shouldn't, story_enabled false in tests), force state
+	if m.state == "story":
+		m.end_story()
+		wait_playing()
+	frames(10)
+	if g.boss.alive:
+		g.boss_active = true
+		m.synth.play_music("final")
+		m.toggle_pause()
+		m.toggle_pause()
+		check("unpause keeps Baron final music", m.synth.current_music == "final", "(music %s)" % m.synth.current_music)
+	else:
+		check("unpause keeps Baron final music", false, "boss not active/alive")
+
+	# Bug 3: throw_crate must not leave crate embedded when no free spot exists
+	start(1, 0)
+	g = m.game
+	p = g.players[0]
+	p.invuln = 999
+	g.enemies.clear()
+	# carve a tight pocket surrounded by solids except player spot
+	for yy in range(5, 12):
+		for xx in range(10, 16):
+			m.set_tile(g.level, xx, yy, "#")
+	# hollow player cell (11,10) and carrying/throw area blocked
+	m.set_tile(g.level, 11, 10, ".")
+	m.set_tile(g.level, 11, 9, ".")
+	# block destination to the right and all fallback spots around (p.x-1,p.y-6) area by filling
+	for yy in range(5, 12):
+		for xx in range(10, 16):
+			m.set_tile(g.level, xx, yy, "#")
+	m.set_tile(g.level, 11, 10, ".")
+	p.x = 11 * 16
+	p.y = 10 * 16 - p.h
+	p.vx = 0; p.vy = 0
+	# place a carried crate
+	var c = g.crates.filter(func(c): return not c.dead and not c.carried)[0]
+	p.carrying = c
+	c.carried = true
+	p.dir = 1
+	m.throw_crate(g, p, false, false)
+	var embedded: bool = (not c.dead) and box_in_wall(g.level, c.box())
+	check("blocked throw does not embed crate", not embedded, "(dead=%s embedded=%s)" % [str(c.dead), str(embedded)])
+
+	# Bug 4: boss death clears active projectiles
+	start(1, 0)
+	g = m.game
+	p = g.players[0]
+	p.invuln = 999
+	g.enemies.clear()
+	var b = g.boss
+	g.boss_active = true
+	g.projectiles.append({"x": b.x - 20, "y": b.y, "vx": -100.0, "vy": -50.0, "w": 10, "h": 10, "dead": false})
+	b.hp = 1
+	b.invuln = 0
+	m.damage_boss(g, b, 1, p)
+	check("boss death clears projectiles", g.projectiles.is_empty() and not b.alive, "(projectiles=%d alive=%s)" % [g.projectiles.size(), str(b.alive)])
+
+	# Bug 5: respawn (pit fall) resets stale action/movement timers
+	start(1, 0)
+	g = m.game
+	p = g.players[0]
+	p.invuln = 0
+	p.lives = 2
+	g.items = g.items.filter(func(i): return i.type != "spring")
+	p.coyote = 0.9
+	p.jump_buffer = 0.9
+	p.jump_cut = true
+	p.crouching = true
+	p.hiding = true
+	p.throw_anim = 0.5
+	p.throw_cd = 0.5
+	p.on_ground = true
+	p.on_wall = true
+	# force a pit fall (non-lethal): hurt_player + place_at_safe_spot path
+	p.fell_out = true
+	p.safe_x = 64
+	p.safe_y = 100
+	# run one tick; update_player processes fell_out and respawns in-place
+	m.tick()
+	var reset_ok: bool = (p.jump_buffer == 0.0 and not p.jump_cut and not p.crouching and not p.hiding and p.throw_anim <= 0.0 and p.throw_cd <= 0.0 and not p.on_wall)
+	check("respawn resets stale timers/state", reset_ok and not p.dead and not p.out and p.lives == 1, "(jb=%.2f cut=%s crouch=%s hide=%s throw=%.2f cd=%.2f ow=%s coyote=%.2f og=%s dead=%s out=%s lives=%d)" % [p.jump_buffer, str(p.jump_cut), str(p.crouching), str(p.hiding), p.throw_anim, p.throw_cd, str(p.on_wall), p.coyote, str(p.on_ground), str(p.dead), str(p.out), p.lives])
+
+	# Bug 6: stomping invulnerable boss gives no damage and no bounce
+	start(1, 0)
+	g = m.game
+	p = g.players[0]
+	p.invuln = 0
+	g.enemies.clear()
+	b = g.boss
+	g.boss_active = true
+	b.hp = 8
+	b.invuln = 1.0
+	b.state = "idle"
+	b.state_t = 99.0
+	b.vx = 0
+	b.vy = 0
+	# force exact stomp overlap: player falling onto boss top while boss invulnerable
+	p.x = b.x
+	p.y = b.y - 2
+	p.vy = 120
+	var hp0: int = b.hp
+	m.update_boss(g, m.DT)
+	check("invulnerable boss stomp gives no damage/bounce", b.hp == hp0 and p.vy != -360.0, "(hp %d->%d vy %.1f)" % [hp0, b.hp, p.vy])
+
+func boss_gate_checks() -> void:
+	# Level 1 guardian gate: solid until the boss dies, then the exit opens.
+	start(1, 0)
+	var g = m.game
+	var p = g.players[0]
+	p.invuln = 999
+	g.enemies.clear()
+	var gx: int = g.gate_tx * 16
+	check("level 1 has a boss gate", g.gate_tx > 0 and m.is_solid(m.tile_at(g.level, g.gate_tx, 5)), "(tx %d)" % g.gate_tx)
+	p.x = gx - 48
+	p.y = 11 * 16 - p.h
+	p.vx = 0; p.vy = 0
+	frames(6)
+	down(KEY_RIGHT); frames(90); up(KEY_RIGHT)
+	check("boss gate blocks the exit until the boss dies", p.x + p.w <= gx + 1, "(x %.1f gate %d)" % [p.x, gx])
+	var b = g.boss
+	g.boss_active = true
+	while b.alive:
+		b.invuln = 0
+		m.damage_boss(g, b, 999, p)
+		frames(2)
+	frames(4)
+	check("boss death removes the gate", not m.is_solid(m.tile_at(g.level, g.gate_tx, 5)) and g.gate_open, "(open %s)" % str(g.gate_open))
+	p.x = gx - 40
+	p.y = 11 * 16 - p.h
+	p.vx = 0; p.vy = 0
+	frames(6)
+	down(KEY_RIGHT); frames(45); up(KEY_RIGHT)
+	check("player can pass after defeating the boss", p.x > gx + 8, "(x %.1f gate %d)" % [p.x, gx])
+
+func key1_box_checks() -> void:
+	# Key "1" (and numpad 1) also grab/throw crates, same as X in 1P and G for J1 in 2P.
+	start(1, 0)
+	var g = m.game
+	var p = g.players[0]
+	p.invuln = 999
+	g.enemies.clear()
+	frames(10)
+	var c = g.crates.filter(func(c): return not c.dead)[0]
+	c.x = p.x + 14; c.y = p.y; c.vy = 0
+	frames(10)
+	p.dir = 1
+	tap(KEY_1)
+	check("key 1 picks up crate (1P)", p.carrying != null)
+	frames(10)
+	tap(KEY_1); frames(3)
+	check("key 1 throws crate (1P)", p.carrying == null and c.thrown, "(carrying %s thrown %s)" % [str(p.carrying), str(c.thrown)])
+	# 2 players: J1 uses 1 too
+	start(2, 0)
+	g = m.game
+	p = g.players[0]
+	p.invuln = 999
+	g.enemies.clear()
+	frames(10)
+	c = g.crates.filter(func(c): return not c.dead)[0]
+	c.x = p.x + 14; c.y = p.y; c.vy = 0
+	frames(10)
+	p.dir = 1
+	tap(KEY_1)
+	check("key 1 picks up crate (2P J1)", p.carrying != null)

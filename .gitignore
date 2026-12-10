@@ -1,0 +1,24 @@
+# Cache de Godot (se regenera solo al abrir el proyecto)
+.godot/
+**/.godot/
+
+# Godot 4.7.2 local: el .exe pesa 172 MB y GitHub no acepta archivos de mas de 100 MB.
+# Se descarga desde godotengine.org (ver README.md).
+tools/
+
+# Build de Windows: el .exe pesa 104 MB (> limite de 100 MB de GitHub).
+# Se publica como asset en GitHub Releases, no en el repo.
+dist/
+
+# Configuracion local de editores y atajos personales (rutas absolutas de esta PC)
+.claude/
+*.lnk
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*~

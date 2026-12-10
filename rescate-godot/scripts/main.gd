@@ -1,0 +1,2331 @@
+# Rescate en el Bosque - Godot port.
+# The whole frame is painted into a 384x224 Image (like the HTML canvas) and shown with
+# nearest-neighbour scaling. That keeps the pixel look exact and lets tests run headless.
+extends Node2D
+
+const W := 384
+const H := 224
+const TILE := 16
+const GRAVITY := 1500.0
+const MAX_FALL := 620.0
+const DT := 1.0 / 60.0
+const SAVE_PATH := "user://save.json"
+var save_path := SAVE_PATH   # tests point this at their own file so they never touch the player's save
+
+# ------------------------------------------------------------------ entities
+class Body:
+	var x := 0.0
+	var y := 0.0
+	var w := 16
+	var h := 16
+	var vx := 0.0
+	var vy := 0.0
+	var dead := false
+	var on_ground := false
+	var on_wall := false
+	var prev_y := 0.0
+	var fell_out := false
+	var hit_hazard := false
+	var bx := 0
+	var by := 0
+	var bw := 16
+	var bh := 16
+	func box() -> Rect2:
+		return Rect2(x + bx, y + by, bw, bh)
+
+class Player extends Body:
+	var idx := 0
+	var skin := "hero"
+	var dir := 1
+	var speed := 130.0
+	var jump_vel := -425.0
+	var lives := 5
+	var max_lives := 5
+	var score := 0
+	var nuts := 0
+	var invuln := 0.0
+	var carrying = null
+	var anim_t := 0.0
+	var dead_timer := 0.0
+	var safe_x := 0.0
+	var safe_y := 0.0
+	var ground_t := 0.0
+	var throw_cd := 0.0
+	var throw_anim := 0.0
+	var crouching := false
+	var hiding := false
+	var coyote := 0.0
+	var jump_buffer := 0.0
+	var jump_cut := false
+	var combo := 0
+	var out := false
+	var dust_t := 0.0
+	func _init(px: float, py: float, i: int) -> void:
+		x = px; y = py; idx = i; skin = "hero" if i == 0 else "hero2"
+		w = 12; h = 15; bx = 2; by = 1; bw = 12; bh = 15
+		safe_x = px; safe_y = py
+
+class Crate extends Body:
+	var carried := false
+	var thrown := false
+	var age := 0.0
+	var owner = null
+	func _init(px: float, py: float) -> void:
+		x = px; y = py; w = 14; h = 14; bx = 1; by = 1; bw = 14; bh = 14
+
+class Enemy extends Body:
+	var type := "slime"
+	var dir := -1
+	var speed := 28.0
+	var alive := true
+	var anim_t := 0.0
+	var stun := 0.0
+	var base_y := 0.0
+	var phase := 0.0
+	var pop_t := 0.0
+	var hidden := false
+	var jump_t := 1.2
+	func _init(px: float, py: float, t: String) -> void:
+		x = px; y = py; type = t; base_y = py; w = 14; h = 14
+		phase = randf() * TAU
+		speed = 55.0 if t == "beetle" else (0.0 if t == "mole" else 28.0)
+		if t == "bat":
+			h = 12; speed = 40.0
+		if t == "mole":
+			pop_t = randi_range(1, 2)
+		if t == "jumper":
+			speed = 22.0
+		bx = 1; by = 1; bw = w - 2; bh = h - 1
+
+class Boss extends Body:
+	var name := "Jefe"
+	var kind := "generic"
+	var dir := -1
+	var hp := 10
+	var max_hp := 10
+	var alive := true
+	var anim_t := 0.0
+	var state := "idle"
+	var state_t := 1.0
+	var invuln := 0.0
+	var angry := false
+	var phases := 1
+	var phase := 1
+	var crate_timer := 0.0
+	var home_x := 0.0
+	var home_y := 0.0
+	func _init(px: float, py: float) -> void:
+		x = px; y = py; w = 28; h = 30; bx = 2; by = 2; bw = 24; bh = 28
+
+class Item:
+	var x := 0.0
+	var y := 0.0
+	var type := "nut"
+	var dead := false
+	var base_y := 0.0
+	var t := 0.0
+	var power := -620.0
+	var squash := 0.0
+	func _init(px: float, py: float, tp: String) -> void:
+		x = px; y = py; type = tp; base_y = py; t = randf() * TAU
+	func box() -> Rect2:
+		if type == "spring":
+			return Rect2(x + 1, y + 6, 14, 10)
+		return Rect2(x, y, 12, 12)
+
+class Game:
+	var index := 0
+	var level := {}
+	var players: Array = []
+	var enemies: Array = []
+	var crates: Array = []
+	var items: Array = []
+	var particles: Array = []
+	var texts: Array = []
+	var platforms: Array = []
+	var projectiles: Array = []
+	var cam_x := 0.0
+	var cam_y := 0.0
+	var shake := 0.0
+	var time := 0.0
+	var completed := false
+	var complete_timer := 0.0
+	var boss = null
+	var boss_active := false
+	var exit = null
+	var pending_exit = null
+	var gate_tx := -1
+	var gate_open := false
+	var gate_msg_cd := 0.0
+	var hit_stop := 0.0
+	var tiles = null   # TileArt draw lists, built on the first frame
+
+# ------------------------------------------------------------------ state
+var fb: Image
+var tex: ImageTexture
+var view: Sprite2D
+var S := {}
+var T := {}
+var synth: Synth
+
+var state := "menu"   # menu, levelselect, intro, playing, paused, gameover, victory
+var game: Game = null
+var level_index := 0
+var unlocked := 1
+var num_players := 1
+var menu_sel := 0
+var intro_t := 0.0
+# story scenes: a list of panels shown with typed text; story_done runs when they end
+var story_enabled := true
+var story: Array = []
+var story_i := 0
+var story_chars := 0.0
+var story_t := 0.0
+var story_done: Callable
+var seen_boss := {}
+var danger_t := 0.0
+var end_t := 0.0
+var msg_text := ""
+var msg_t := 0.0
+var clock := 0.0
+var fxr := RandomNumberGenerator.new()   # effects only: keeps gameplay randomness untouched
+var manual := false    # tests drive the loop themselves
+
+var keys := {}
+var just := {}
+
+# Physical keys (Godot keycodes) and gamepad virtual keys.
+var CONTROLS_1P := {
+	"left": [KEY_LEFT, KEY_A, "Pad0Left"], "right": [KEY_RIGHT, KEY_D, "Pad0Right"],
+	"up": [KEY_UP, KEY_W, "Pad0Up"], "down": [KEY_DOWN, KEY_S, "Pad0Down"],
+	"jump": [KEY_Z, KEY_SPACE, KEY_K, KEY_UP, KEY_0, KEY_KP_0, KEY_ENTER, KEY_KP_ENTER, "Pad0Jump"], "act": [KEY_X, KEY_1, KEY_KP_1, KEY_J, KEY_L, "Pad0Act"],
+}
+var CONTROLS_2P := [
+	{"left": [KEY_A, "Pad0Left"], "right": [KEY_D, "Pad0Right"], "up": [KEY_W, "Pad0Up"], "down": [KEY_S, "Pad0Down"],
+	 "jump": [KEY_F, KEY_0, KEY_ENTER, "Pad0Jump"], "act": [KEY_G, KEY_1, KEY_KP_1, "Pad0Act"]},
+	{"left": [KEY_LEFT, "Pad1Left"], "right": [KEY_RIGHT, "Pad1Right"], "up": [KEY_UP, "Pad1Up"], "down": [KEY_DOWN, "Pad1Down"],
+	 "jump": [KEY_K, KEY_UP, KEY_KP_0, KEY_KP_ENTER, "Pad1Jump"], "act": [KEY_L, "Pad1Act"]},
+]
+const MENU_UP := [KEY_UP, KEY_W, "Pad0Up", "Pad1Up"]
+const MENU_DOWN := [KEY_DOWN, KEY_S, "Pad0Down", "Pad1Down"]
+const MENU_LEFT := [KEY_LEFT, KEY_A, "Pad0Left", "Pad1Left"]
+const MENU_RIGHT := [KEY_RIGHT, KEY_D, "Pad0Right", "Pad1Right"]
+const MENU_OK := [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_Z, KEY_F, KEY_K, "Pad0Jump", "Pad1Jump"]
+const MENU_BACK := [KEY_ESCAPE, KEY_X, KEY_BACKSPACE, "Pad0Act", "Pad1Act"]
+
+const BOSS_SPECS := [
+	{"name": "Topo Gruñón", "hp": 5, "phase": 1, "kind": "mole"},
+	{"name": "Lagartija de Lata", "hp": 6, "phase": 1, "kind": "lizard"},
+	{"name": "Robot Saltarín", "hp": 6, "phase": 1, "kind": "robot"},
+	{"name": "Cuervo Ladrón", "hp": 7, "phase": 1, "kind": "crow"},
+	{"name": "Rata de Tubería", "hp": 7, "phase": 1, "kind": "rat"},
+	{"name": "Búho Blindado", "hp": 8, "phase": 1, "kind": "owl"},
+	{"name": "Yeti de Nieve", "hp": 8, "phase": 1, "kind": "yeti"},
+	{"name": "Autómata Guardián", "hp": 9, "phase": 1, "kind": "clock"},
+	{"name": "Científico Loco", "hp": 9, "phase": 1, "kind": "mad"},
+	{"name": "Barón Mapache", "hp": 12, "phase": 3, "kind": "baron"},
+]
+const SHORT_NAMES := ["Jardín", "Callejón", "Taller", "Azoteas", "Alcantarilla", "Bosque", "Montaña", "Torre", "Laboratorio", "Fortaleza"]
+
+func _ready() -> void:
+	# keyboard/gamepad only: no mouse cursor and no pointer picking anywhere
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	menu_sel = 0
+	# set on the OS window directly (Window.title adds " (DEBUG)" when run with the Godot binary),
+	# after the root window has applied its own title
+	_fix_title.call_deferred()
+	get_tree().create_timer(0.5).timeout.connect(_fix_title)
+	fb = Image.create_empty(W, H, false, Image.FORMAT_RGBA8)
+	tex = ImageTexture.create_from_image(fb)
+	view = Sprite2D.new()
+	view.centered = false
+	view.texture = tex
+	view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_child(view)
+	S = Art.build_sprites()
+	T = Art.build_tiles()
+	synth = Synth.new()
+	add_child(synth)
+	load_save()
+	synth.play_music("menu")
+
+func _fix_title() -> void:
+	DisplayServer.window_set_title("Rescate en el Bosque")
+
+# ------------------------------------------------------------------ input
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and not event.echo:
+		# browsers do not always fill in the physical code: fall back to the key code
+		var code: int = event.physical_keycode
+		if code == 0:
+			code = event.keycode
+		set_key(code, event.pressed)
+		if event.keycode != 0 and event.keycode != code:
+			set_key(event.keycode, event.pressed)
+		if event.pressed:
+			if code == KEY_M:
+				toggle_mute()
+			if (code == KEY_ESCAPE or code == KEY_P) and (state == "playing" or state == "paused"):
+				toggle_pause()
+				just[code] = false
+
+func set_key(code, down: bool) -> void:
+	if down and not keys.get(code, false):
+		just[code] = true
+	keys[code] = down
+
+func held(list: Array) -> bool:
+	for c in list:
+		if keys.get(c, false):
+			return true
+	return false
+
+func pressed(list: Array) -> bool:
+	var v := false
+	for c in list:
+		if just.get(c, false):
+			just[c] = false
+			v = true
+	return v
+
+func read_input(ctrl: Dictionary) -> Dictionary:
+	return {
+		"left": held(ctrl["left"]), "right": held(ctrl["right"]), "up": held(ctrl["up"]), "down": held(ctrl["down"]),
+		"jump_held": held(ctrl["jump"]), "jump": pressed(ctrl["jump"]), "act": pressed(ctrl["act"]),
+	}
+
+var pad_start_prev := [false, false]
+func poll_gamepads() -> void:
+	var pads := Input.get_connected_joypads()
+	for slot in min(2, pads.size()):
+		var d: int = pads[slot]
+		var pre := "Pad%d" % slot
+		var ax := Input.get_joy_axis(d, JOY_AXIS_LEFT_X)
+		var ay := Input.get_joy_axis(d, JOY_AXIS_LEFT_Y)
+		set_key(pre + "Left", Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_LEFT) or ax < -0.4)
+		set_key(pre + "Right", Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_RIGHT) or ax > 0.4)
+		set_key(pre + "Up", Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_UP) or ay < -0.5)
+		set_key(pre + "Down", Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_DOWN) or ay > 0.5)
+		set_key(pre + "Jump", Input.is_joy_button_pressed(d, JOY_BUTTON_A))
+		set_key(pre + "Act", Input.is_joy_button_pressed(d, JOY_BUTTON_B) or Input.is_joy_button_pressed(d, JOY_BUTTON_X))
+		var st := Input.is_joy_button_pressed(d, JOY_BUTTON_START)
+		if st and not pad_start_prev[slot] and (state == "playing" or state == "paused"):
+			toggle_pause()
+		elif st and not pad_start_prev[slot] and state == "story":
+			end_story()
+		pad_start_prev[slot] = st
+
+# ------------------------------------------------------------------ main loop
+func _physics_process(_delta: float) -> void:
+	if manual:
+		return
+	poll_gamepads()
+	poll_keyboard()
+	tick()
+
+# Keyboard state is also polled every step, so a key that is held always counts as held
+# even if the browser delivered its event in an unusual way.
+var polled_keys: Array = []
+func poll_keyboard() -> void:
+	if polled_keys.is_empty():
+		var all := {}
+		for list in CONTROLS_1P.values() + CONTROLS_2P[0].values() + CONTROLS_2P[1].values() + [MENU_OK, MENU_BACK, MENU_UP, MENU_DOWN, MENU_LEFT, MENU_RIGHT]:
+			for k in list:
+				if k is int:
+					all[k] = true
+		polled_keys = all.keys()
+	for k in polled_keys:
+		var down := Input.is_physical_key_pressed(k) or Input.is_key_pressed(k)
+		if down != keys.get(k, false):
+			set_key(k, down)
+
+# One fixed step: update + render. Tests call this directly.
+func tick() -> void:
+	clock += DT
+	if msg_t > 0:
+		msg_t -= DT
+	match state:
+		"menu": update_menu()
+		"levelselect": update_level_select()
+		"story": update_story()
+		"intro":
+			intro_t -= DT
+			if intro_t <= 0:
+				state = "playing"
+				synth.play_music(game.level["music"])
+		"playing": update_game(game, DT)
+		"paused": update_pause_menu()
+		"gameover", "victory": update_end_menu()
+	render()
+	just.clear()
+
+# ------------------------------------------------------------------ level loading
+func tile_at(lvl: Dictionary, tx: int, ty: int) -> String:
+	if ty < 0 or ty >= lvl["height"] or tx < 0 or tx >= lvl["width"]:
+		return "."
+	return lvl["map"][ty][tx]
+
+func is_solid(ch: String) -> bool:
+	return ch == "#" or ch == "=" or ch == "!"   # "!" is the boss gate: solid until the guardian falls
+
+func set_tile(lvl: Dictionary, x: int, y: int, ch: String) -> void:
+	var row: String = lvl["map"][y]
+	lvl["map"][y] = row.substr(0, x) + ch + row.substr(x + 1)
+
+func load_level(index: int) -> Game:
+	var def: Dictionary = GameData.LEVELS[index]
+	var g := Game.new()
+	g.index = index
+	var rows: Array = []
+	for r in def["map"]:
+		rows.append(r)
+	g.level = {"map": rows, "width": rows[0].length(), "height": rows.size(), "theme": def["theme"],
+		"hint": def["hint"], "music": def["music"], "gate": int(def.get("gate", 0)), "index": index}
+	var lvl: Dictionary = g.level
+	var spawn := Vector2(32, 32)
+	var found := false
+	for y in lvl["height"]:
+		for x in lvl["width"]:
+			var ch := tile_at(lvl, x, y)
+			var px: int = x * TILE
+			var py: int = y * TILE
+			match ch:
+				"N": g.items.append(Item.new(px + 2, py + 2, "nut")); set_tile(lvl, x, y, ".")
+				"G": g.items.append(Item.new(px + 2, py + 2, "gem")); set_tile(lvl, x, y, ".")
+				"H": g.items.append(Item.new(px + 2, py + 2, "heart")); set_tile(lvl, x, y, ".")
+				"C": g.crates.append(Crate.new(px + 1, py + 2)); set_tile(lvl, x, y, ".")
+				"E": g.enemies.append(Enemy.new(px, py, "slime")); set_tile(lvl, x, y, ".")
+				"B": g.enemies.append(Enemy.new(px, py, "beetle")); set_tile(lvl, x, y, ".")
+				"A": g.enemies.append(Enemy.new(px, py, "bat")); set_tile(lvl, x, y, ".")
+				"M": g.enemies.append(Enemy.new(px, py, "mole")); set_tile(lvl, x, y, ".")
+				"J": g.enemies.append(Enemy.new(px, py, "jumper")); set_tile(lvl, x, y, ".")
+				"X", "F": set_tile(lvl, x, y, ".")
+				"L": g.platforms.append(make_platform(px, py, "h", 64, 35)); set_tile(lvl, x, y, ".")
+				"V": g.platforms.append(make_platform(px, py, "v", 64, 35)); set_tile(lvl, x, y, ".")
+				"T":
+					var sp := Item.new(px, py, "spring")
+					g.items.append(sp); set_tile(lvl, x, y, ".")
+				"@", "Q":
+					if not found:
+						spawn = Vector2(px, py - 8); found = true
+					set_tile(lvl, x, y, ".")
+	if not found:
+		for x in range(1, lvl["width"]):
+			for y in lvl["height"] - 1:
+				if tile_at(lvl, x, y) == "." and is_solid(tile_at(lvl, x, y + 1)):
+					spawn = Vector2(x * TILE, y * TILE - 16); found = true
+					break
+			if found:
+				break
+	enrich_level(g)
+	for i in num_players:
+		var p := Player.new(spawn.x + i * 18, spawn.y, i)
+		g.players.append(p)
+	return g
+
+func make_platform(x: float, y: float, axis: String, rng: float, spd: float) -> Dictionary:
+	return {"x": x, "y": y, "w": 48, "h": 10, "axis": axis, "dir": 1, "speed": spd, "base_x": x, "base_y": y, "range": rng, "prev_x": x, "prev_y": y}
+
+func enrich_level(g: Game) -> void:
+	var lvl: Dictionary = g.level
+	var th: String = lvl["theme"]
+	var plats := []
+	if th == "mountain":
+		plats = [[28, 9, "h", 48, 30], [78, 8, "v", 40, 28], [128, 7, "h", 56, 35], [168, 8, "v", 48, 30]]
+		for e in [[40, 5], [95, 4], [150, 5]]:
+			g.enemies.append(Enemy.new(e[0] * TILE, e[1] * TILE, "bat"))
+		g.items.append(Item.new(29 * TILE + 2, 7 * TILE, "gem")); g.items.append(Item.new(79 * TILE + 2, 6 * TILE, "gem"))
+	elif th == "factory":
+		plats = [[35, 9, "h", 64, 45], [85, 8, "v", 40, 35], [140, 8, "h", 72, 50]]
+		for e in [50, 110, 160]:
+			g.enemies.append(Enemy.new(e * TILE, 10 * TILE, "beetle"))
+		g.items.append(Item.new(36 * TILE + 2, 7 * TILE, "gem")); g.items.append(Item.new(141 * TILE + 2, 6 * TILE, "gem"))
+	elif th == "city":
+		plats = [[60, 8, "h", 64, 40], [130, 7, "v", 48, 32]]
+		g.enemies.append(Enemy.new(45 * TILE, 10 * TILE, "beetle")); g.enemies.append(Enemy.new(100 * TILE, 10 * TILE, "beetle"))
+		g.enemies.append(Enemy.new(155 * TILE, 10 * TILE, "bat"))
+		g.items.append(Item.new(61 * TILE + 2, 6 * TILE, "gem"))
+	elif th == "forest":
+		g.enemies.append(Enemy.new(55 * TILE, 10 * TILE, "slime")); g.enemies.append(Enemy.new(120 * TILE, 10 * TILE, "beetle"))
+		g.enemies.append(Enemy.new(150 * TILE, 10 * TILE, "slime"))
+		g.items.append(Item.new(60 * TILE + 2, 5 * TILE, "gem")); g.items.append(Item.new(140 * TILE + 2, 6 * TILE, "gem"))
+		if g.index == 5:
+			for e in [[70, 4], [130, 4], [170, 5]]:
+				g.enemies.append(Enemy.new(e[0] * TILE, e[1] * TILE, "bat"))
+	elif th == "fortress":
+		plats = [[45, 8, "h", 64, 45], [95, 7, "v", 48, 35], [145, 8, "h", 56, 45]]
+		for e in [[35, "beetle"], [70, "jumper"], [110, "beetle"], [130, "jumper"]]:
+			g.enemies.append(Enemy.new(e[0] * TILE, 10 * TILE, e[1]))
+		g.enemies.append(Enemy.new(160 * TILE, 6 * TILE, "bat"))
+	for p in plats:
+		g.platforms.append(make_platform(p[0] * TILE, p[1] * TILE, p[2], p[3], p[4]))
+
+	# a boss on every level (the last one has three phases)
+	var spec: Dictionary = BOSS_SPECS[min(g.index, BOSS_SPECS.size() - 1)]
+	var bxp: float = (lvl["width"] - 22) * TILE
+	# stand on the highest ground under any of the columns the boss covers
+	var byp := 6.0 * TILE
+	var top := 999
+	for tx in range(int(bxp / TILE), int((bxp + 30) / TILE) + 1):
+		var gr := ground_row(lvl, tx)
+		if gr >= 0:
+			top = min(top, gr)
+	if top < 999:
+		byp = top * TILE - 32
+	var b := Boss.new(bxp, byp)
+	b.home_x = bxp; b.home_y = byp
+	b.name = spec["name"]; b.kind = spec["kind"]; b.hp = spec["hp"]; b.max_hp = spec["hp"]; b.phases = spec["phase"]
+	g.boss = b
+	for c in [[6, 9], [10, 9], [14, 9], [4, 7], [20, 9]]:
+		g.crates.append(Crate.new(bxp - c[0] * TILE, c[1] * TILE))
+	if spec["phase"] >= 2:
+		g.crates.append(Crate.new(bxp - 18 * TILE, 7 * TILE))
+
+	# exit door, snapped to the floor so it is always reachable
+	# Se guarda como pendiente y solo aparece al derrotar al jefe,
+	# para evitar que el jugador quede atrapado en la plataforma final.
+	var ex_x: int = lvl["width"] - 6
+	var ex_y := 10 * TILE - 32
+	for d in 12:
+		var tx := ex_x - d
+		var f0 := floor_top(lvl, tx)
+		if f0 > 0 and f0 == floor_top(lvl, tx + 1):
+			ex_x = tx; ex_y = f0 * TILE - 32
+			break
+	g.pending_exit = {"x": ex_x * TILE, "y": ex_y, "w": 24, "h": 32, "locked": false, "tx": ex_x, "ty": int(ex_y / TILE)}
+	# Boss gate: a solid wall before the exit that only opens when the guardian falls.
+	# The offset comes from the level data so other maps can adopt it later.
+	var gate_back: int = int(g.level.get("gate", 0))
+	if gate_back > 0:
+		g.gate_tx = ex_x - gate_back
+		for ty in lvl["height"]:
+			if not is_solid(tile_at(lvl, g.gate_tx, ty)):
+				set_tile(lvl, g.gate_tx, ty, "!")
+	add_high_routes(g)
+	g.items.append(Item.new(80 * TILE + 2, 6 * TILE, "heart"))
+	g.items.append(Item.new(min((lvl["width"] - 30) * TILE, 150 * TILE) + 2, 5 * TILE, "heart"))
+
+func floor_top(lvl: Dictionary, tx: int) -> int:
+	var ty: int = lvl["height"] - 1
+	if not is_solid(tile_at(lvl, tx, ty)):
+		return -1
+	# the boss gate is solid but not ground: look through it
+	while ty > 0 and is_solid(tile_at(lvl, tx, ty - 1)) and tile_at(lvl, tx, ty - 1) != "!":
+		ty -= 1
+	return ty
+
+func ground_row(lvl: Dictionary, tx: int) -> int:
+	for ty in lvl["height"]:
+		if is_solid(tile_at(lvl, tx, ty)):
+			return ty
+	return -1
+
+# Optional upper route: a spring launches you to a long high path with nuts and a gem.
+func add_high_routes(g: Game) -> void:
+	var lvl: Dictionary = g.level
+	for f in [0.27, 0.57]:
+		var x0 := int(lvl["width"] * f)
+		var gy := -1
+		for tries in 16:
+			var g0 := ground_row(lvl, x0)
+			if g0 > 4 and g0 == ground_row(lvl, x0 + 1) and tile_at(lvl, x0, g0 - 1) == "." and tile_at(lvl, x0 + 1, g0 - 1) == ".":
+				gy = g0
+				break
+			x0 += 1
+		if gy < 0:
+			continue
+		var pr := gy - 8
+		if pr < 2:
+			continue
+		var xs := x0 + 2
+		var xe: int = min(lvl["width"] - 30, x0 + 26)
+		for tx in range(xs, xe + 1):
+			var ch := tile_at(lvl, tx, pr)
+			if ch == "." or ch == "P":
+				set_tile(lvl, tx, pr, "P")
+			if (tx - xs) % 2 == 1 and tx < xe - 1:
+				g.items.append(Item.new(tx * TILE + 2, (pr - 1) * TILE + 2, "nut"))
+		g.items.append(Item.new(int((xs + xe) / 2) * TILE + 2, (pr - 2) * TILE, "gem"))
+		var sp := Item.new(x0 * TILE, (gy - 1) * TILE, "spring")
+		sp.power = -650.0
+		g.items.append(sp)
+		g.items.append(Item.new((x0 - 2) * TILE, (gy - 1) * TILE, "sign"))
+
+# ------------------------------------------------------------------ physics helpers
+func move_and_collide(e, lvl: Dictionary, dt: float) -> void:
+	var start_x: float = e.x
+	var start_y: float = e.y
+	var was_free := box_free(lvl, e.box())
+	e.on_ground = false
+	e.on_wall = false
+	e.x += e.vx * dt
+	var b: Rect2 = e.box()
+	var hb := Rect2(b.position.x, b.position.y + 2, b.size.x, b.size.y - 4)
+	for t in tiles_overlapping(lvl, hb):
+		if not is_solid(t[2]):
+			continue
+		if e.vx > 0:
+			e.x = t[0] * TILE - b.size.x - e.bx
+		elif e.vx < 0:
+			e.x = t[0] * TILE + TILE - e.bx
+		e.vx = 0.0
+		e.on_wall = true
+		b = e.box()
+		hb = Rect2(b.position.x, b.position.y + 2, b.size.x, b.size.y - 4)
+	e.y += e.vy * dt
+	b = e.box()
+	for t in tiles_overlapping(lvl, b):
+		var ty: int = t[1]
+		if is_solid(t[2]):
+			if e.vy > 0:
+				e.y = ty * TILE - b.size.y - e.by
+				e.on_ground = true
+			elif e.vy < 0:
+				e.y = ty * TILE + TILE - e.by
+			e.vy = 0.0
+			b = e.box()
+		elif t[2] == "P":
+			var prev_bottom: float = e.prev_y + e.by + b.size.y
+			if e.vy > 0 and prev_bottom <= ty * TILE + 6:
+				e.y = ty * TILE - b.size.y - e.by
+				e.vy = 0.0
+				e.on_ground = true
+				b = e.box()
+	b = e.box()
+	for t in tiles_overlapping(lvl, b):
+		if t[2] == "S":
+			e.hit_hazard = true
+	if e.x < 0:
+		e.x = 0; e.vx = 0.0; e.on_wall = true
+	var max_x: float = lvl["width"] * TILE - b.size.x
+	if e.x > max_x:
+		e.x = max_x; e.vx = 0.0; e.on_wall = true
+	if e.y > lvl["height"] * TILE + 100:
+		e.fell_out = true
+	# corners of diagonal walls can let a box slip in; never end a step inside a wall
+	if was_free and not box_free(lvl, e.box()):
+		e.x = start_x; e.y = start_y
+		e.vx = 0.0
+		e.on_wall = true
+
+func box_free(lvl: Dictionary, r: Rect2) -> bool:
+	for t in tiles_overlapping(lvl, r):
+		if is_solid(t[2]):
+			return false
+	return true
+
+func tiles_overlapping(lvl: Dictionary, r: Rect2) -> Array:
+	var out := []
+	var x0 := int(floor(r.position.x / TILE))
+	var x1 := int(floor((r.position.x + r.size.x - 0.001) / TILE))
+	var y0 := int(floor(r.position.y / TILE))
+	var y1 := int(floor((r.position.y + r.size.y - 0.001) / TILE))
+	for ty in range(y0, y1 + 1):
+		for tx in range(x0, x1 + 1):
+			out.append([tx, ty, tile_at(lvl, tx, ty)])
+	return out
+
+func live_players(g: Game) -> Array:
+	return g.players.filter(func(p): return not p.out and not p.dead)
+
+func nearest_player(g: Game, x: float, y = null) -> Player:
+	var best: Player = null
+	var bd := INF
+	for p in live_players(g):
+		var d: float = abs(p.x - x) + (abs(p.y - y) * 0.5 if y != null else 0.0)
+		if d < bd:
+			bd = d; best = p
+	return best if best != null else g.players[0]
+
+func spawn_burst(g: Game, x: float, y: float, col: String, n := 8) -> void:
+	for i in n:
+		g.particles.append({"x": x, "y": y, "vx": randf_range(-120, 120), "vy": randf_range(-220, -40), "life": randf_range(0.3, 0.8), "col": col, "size": randi_range(1, 3), "grav": 700.0})
+
+func spawn_dust(g: Game, x: float, y: float, n := 4) -> void:
+	var col := FX.dust_color(g.level["theme"])
+	for i in n:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var life := fxr.randf_range(0.25, 0.45)
+		g.particles.append({"x": x + fxr.randf_range(-3, 3), "y": y - 1, "vx": side * fxr.randf_range(20, 60), "vy": fxr.randf_range(-30, -8),
+			"life": life, "max": life, "col": col, "size": 2, "grav": 40.0, "shape": "puff", "r0": 1.0, "grow": fxr.randf_range(1.5, 3.0)})
+
+func spawn_puff_ring(g: Game, x: float, y: float, col: String, n := 8) -> void:
+	for i in n:
+		var a := TAU * i / n
+		var life := fxr.randf_range(0.3, 0.5)
+		g.particles.append({"x": x, "y": y, "vx": cos(a) * 70, "vy": sin(a) * 70 - 20, "life": life, "max": life, "col": col, "size": 2,
+			"grav": 0.0, "shape": "puff", "r0": 2.0, "grow": 2.0})
+
+func spawn_sparkle(g: Game, x: float, y: float, col: String, n := 5) -> void:
+	for i in n:
+		var a := TAU * i / n + fxr.randf() * 0.6
+		var life := fxr.randf_range(0.35, 0.6)
+		g.particles.append({"x": x, "y": y, "vx": cos(a) * 50, "vy": sin(a) * 50 - 30, "life": life, "max": life, "col": col, "size": 1,
+			"grav": 60.0, "shape": "star"})
+
+func float_text(g: Game, x: float, y: float, text: String, col: String) -> void:
+	g.texts.append({"x": x, "y": y, "text": text, "col": col, "life": 1.0})
+
+func show_msg(t: String) -> void:
+	msg_text = t
+	msg_t = 1.8
+
+# ------------------------------------------------------------------ update
+func update_game(g: Game, dt: float) -> void:
+	if g.hit_stop > 0:
+		g.hit_stop -= dt
+		return
+	g.time += dt
+	if g.shake > 0:
+		g.shake = max(0.0, g.shake - dt * 10)
+	if g.gate_msg_cd > 0:
+		g.gate_msg_cd = max(0.0, g.gate_msg_cd - dt)
+	if danger_t > 0:
+		danger_t -= dt
+	update_platforms(g, dt)
+	for p in g.players:
+		var ctrl: Dictionary = CONTROLS_2P[p.idx] if g.players.size() > 1 else CONTROLS_1P
+		update_player(g, p, read_input(ctrl), dt)
+	limit_spread(g)
+	update_crates(g, dt)
+	update_enemies(g, dt)
+	update_boss(g, dt)
+	update_projectiles(g, dt)
+	update_items(g, dt)
+	update_particles(g, dt)
+	update_camera(g, dt)
+	if g.completed:
+		g.complete_timer -= dt
+		if g.complete_timer <= 0:
+			on_level_complete()
+
+func approach(v: float, target: float, amount: float) -> float:
+	return min(target, v + amount) if v < target else max(target, v - amount)
+
+func hurt_player(g: Game, p: Player, from_x = null) -> void:
+	if p.invuln > 0 or p.dead or p.out or g.completed:
+		return
+	p.lives -= 1
+	p.invuln = 1.6
+	p.vy = -280.0
+	var away := -p.dir
+	if from_x != null:
+		away = -1 if p.x + 8 < from_x else 1
+	p.vx = away * 160.0
+	p.combo = 0
+	if p.carrying != null:
+		drop_carried(g, p)
+	synth.play("hurt")
+	spawn_burst(g, p.x + 8, p.y + 8, "#ff7b7b", 10)
+	g.hit_stop = max(g.hit_stop, 0.06)
+	if p.lives <= 0:
+		p.dead = true
+		p.dead_timer = 1.2
+		p.vy = -320.0
+		if g.players.all(func(q): return q == p or q.out or q.lives <= 0):
+			synth.stop_music()
+
+func drop_carried(g: Game, p: Player) -> void:
+	var c: Crate = p.carrying
+	if c == null:
+		return
+	c.carried = false; c.thrown = false; c.vx = 0; c.vy = 0
+	p.carrying = null
+	if not place_free(g, c, p.x, p.y - 8):
+		c.dead = true
+
+# put a crate at (x, y) or the nearest free spot around it; false if there is none
+func place_free(g: Game, c: Crate, x: float, y: float) -> bool:
+	for o in [Vector2(0, 0), Vector2(0, -8), Vector2(0, 8), Vector2(-8, 0), Vector2(8, 0), Vector2(0, -16), Vector2(-16, 0), Vector2(16, 0), Vector2(0, 16)]:
+		if fits(g, c, x + o.x, y + o.y):
+			c.x = x + o.x; c.y = y + o.y
+			return true
+	return false
+
+func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
+	var lvl: Dictionary = g.level
+	if p.out:
+		return
+	if p.dead:
+		p.dead_timer -= dt
+		p.vy += GRAVITY * dt
+		p.y += p.vy * dt
+		if p.dead_timer <= 0:
+			if p.lives <= 0:
+				p.out = true
+				p.dead = false
+				if g.players.all(func(q): return q.out):
+					show_game_over()
+				else:
+					show_msg("Jugador %d fuera. ¡Vuelve en el próximo nivel!" % (p.idx + 1))
+			else:
+				p.dead = false
+				p.hit_hazard = false
+				p.fell_out = false
+				drop_carried(g, p)
+				place_at_safe_spot(g, p)
+				p.invuln = 2.0
+				p.coyote = 0.0
+				p.jump_buffer = 0.0
+				p.jump_cut = false
+				p.crouching = false
+				p.hiding = false
+				p.throw_anim = 0.0
+				p.throw_cd = 0.0
+				p.on_ground = false
+				p.on_wall = false
+		return
+	for k in ["invuln", "throw_cd", "throw_anim", "coyote", "jump_buffer"]:
+		if p.get(k) > 0:
+			p.set(k, p.get(k) - dt)
+
+	var move := 0
+	if inp["left"]:
+		move -= 1
+	if inp["right"]:
+		move += 1
+	var crouch_lock: bool = inp["down"] and p.on_ground
+	var max_speed := p.speed * (0.9 if p.carrying != null else 1.0)
+	if move != 0 and not crouch_lock:
+		p.dir = move
+		var turning: bool = sign(p.vx) != move and abs(p.vx) > 5
+		var accel := (2600.0 if turning else 1500.0) if p.on_ground else 1100.0
+		p.vx = approach(p.vx, move * max_speed, accel * dt)
+	else:
+		p.vx = approach(p.vx, 0.0, (1800.0 if p.on_ground else 500.0) * dt)
+
+	if inp["jump"]:
+		p.jump_buffer = 0.12
+	if p.on_ground:
+		p.coyote = 0.11
+	if p.jump_buffer > 0 and p.coyote > 0:
+		p.vy = p.jump_vel
+		p.on_ground = false
+		p.coyote = 0; p.jump_buffer = 0; p.jump_cut = false
+		synth.play("jump")
+		spawn_dust(g, p.x + 8, p.y + 16, 5)
+	if not inp["jump_held"] and p.vy < -170 and not p.jump_cut:
+		p.vy = -170.0
+		p.jump_cut = true
+	p.vy += GRAVITY * (1.1 if p.vy > 0 else 1.0) * dt
+	p.vy = min(p.vy, MAX_FALL)
+
+	p.prev_y = p.y
+	var was_on_ground := p.on_ground
+	move_and_collide(p, lvl, dt)
+	var on_tiles := p.on_ground
+
+	# stand on resting crates and on the partner's head
+	if p.vy >= 0:
+		var pb := p.box()
+		var feet := pb.end.y
+		var prev_feet := p.prev_y + p.by + pb.size.y
+		var tops: Array = []
+		for c in g.crates:
+			if not c.dead and not c.carried and not c.thrown and c != p.carrying:
+				tops.append(c.box())
+		for q in g.players:
+			if q != p and not q.dead and not q.out and not q.hiding:
+				# the partner's head and ears stick out above the hitbox
+				var qb: Rect2 = q.box()
+				tops.append(Rect2(qb.position.x, qb.position.y - 6, qb.size.x, qb.size.y + 6))
+		for t in tops:
+			if pb.position.x < t.end.x - 1 and pb.end.x > t.position.x + 1 and prev_feet <= t.position.y + 2 and feet >= t.position.y:
+				var ny: float = t.position.y - pb.size.y - 1
+				if not box_free(lvl, Rect2(pb.position.x, ny + p.by, pb.size.x, pb.size.y)):
+					continue
+				p.y = ny
+				p.vy = 0.0
+				p.on_ground = true
+				break
+
+	if p.on_ground and not was_on_ground:
+		synth.play("land")
+		spawn_dust(g, p.x + 8, p.y + 16, 6 if p.prev_y < p.y - 3 else 4)
+		p.combo = 0
+	if p.on_ground and absf(p.vx) > 90:
+		p.dust_t -= dt
+		if p.dust_t <= 0:
+			p.dust_t = 0.16
+			var life := 0.3
+			g.particles.append({"x": p.x + 8 - signf(p.vx) * 5, "y": p.y + 15, "vx": -signf(p.vx) * 20, "vy": -12.0, "life": life, "max": life,
+				"col": FX.dust_color(g.level["theme"]), "size": 2, "grav": 0.0, "shape": "puff", "r0": 1.0, "grow": 1.5})
+
+	var on_platform := false
+	for mp in g.platforms:
+		var pb := p.box()
+		var prev_feet := p.prev_y + p.by + pb.size.y
+		# land even when falling fast: compare where the feet were and are now
+		if p.vy >= 0 and pb.position.x < mp["x"] + mp["w"] and pb.end.x > mp["x"] and prev_feet <= mp["prev_y"] + 6 and pb.end.y >= mp["y"] - 2:
+			p.y = mp["y"] - p.by - pb.size.y
+			p.on_ground = true; p.vy = 0.0; p.coyote = 0.11; on_platform = true
+			p.x += mp["x"] - mp["prev_x"]
+			p.y += mp["y"] - mp["prev_y"]
+
+	if on_tiles and not on_platform and not p.hit_hazard:
+		p.ground_t += dt
+		if p.ground_t > 0.25:
+			p.safe_x = p.x; p.safe_y = p.y
+	else:
+		p.ground_t = 0.0
+
+	if p.hit_hazard:
+		p.hit_hazard = false
+		hurt_player(g, p)
+		if not p.dead:
+			p.y -= 8
+	if p.fell_out:
+		p.fell_out = false
+		hurt_player(g, p)
+		if not p.dead:
+			place_at_safe_spot(g, p)
+
+	if inp["act"] and p.throw_cd <= 0:
+		if p.carrying != null:
+			throw_crate(g, p, inp["up"], inp["down"])
+		else:
+			try_pickup(g, p)
+
+	p.hiding = false
+	p.crouching = false
+	if inp["down"] and p.on_ground and abs(p.vx) < 30:
+		p.crouching = true
+		if p.carrying != null:
+			p.hiding = true
+			p.invuln = max(p.invuln, 0.05)
+	if p.carrying != null:
+		var c: Crate = p.carrying
+		c.x = p.x - 1
+		c.y = p.y + 1 if p.hiding else p.y - 22
+		c.vx = 0; c.vy = 0; c.carried = true
+
+	if g.gate_tx >= 0 and not g.gate_open and g.gate_msg_cd <= 0 and inp["right"]:
+		var gx := g.gate_tx * TILE
+		if p.x + p.w >= gx - 3 and p.x <= gx + TILE:
+			show_msg("¡Derrota al jefe para abrir el paso!")
+			g.gate_msg_cd = 2.5
+
+	if g.exit != null and not g.completed and (inp["up"] or inp["jump_held"]):
+		var pb := p.box()
+		var ex: Dictionary = g.exit
+		if pb.position.x < ex["x"] + ex["w"] + 8 and pb.end.x > ex["x"] - 8 and pb.position.y < ex["y"] + ex["h"] + 4 and pb.end.y > ex["y"] - 8:
+			if ex["locked"] and g.boss != null and g.boss.alive:
+				show_msg("¡Derrota al jefe primero!")
+			else:
+				complete_level(g)
+	p.anim_t += dt
+
+func limit_spread(g: Game) -> void:
+	var ps := live_players(g)
+	if ps.size() < 2:
+		return
+	var a: Player = ps[0]
+	var b: Player = ps[1]
+	var gap := W - 40.0
+	if a.x - b.x > gap:
+		if a.vx >= b.vx:
+			pull_to(g, a, b.x + gap); a.vx = min(0.0, a.vx)
+		else:
+			pull_to(g, b, a.x - gap); b.vx = max(0.0, b.vx)
+	if b.x - a.x > gap:
+		if b.vx >= a.vx:
+			pull_to(g, b, a.x + gap); b.vx = min(0.0, b.vx)
+		else:
+			pull_to(g, a, b.x - gap); a.vx = max(0.0, a.vx)
+
+# true when a body's box at (nx, ny) touches no solid tile
+func fits(g: Game, e, nx: float, ny: float) -> bool:
+	var r := Rect2(nx + e.bx, ny + e.by, e.bw, e.bh)
+	for t in tiles_overlapping(g.level, r):
+		if is_solid(t[2]):
+			return false
+	return true
+
+# move a player sideways toward x without ever entering a wall
+func pull_to(g: Game, p: Player, x: float) -> void:
+	var step := 1.0 if x > p.x else -1.0
+	while absf(x - p.x) >= 1.0 and fits(g, p, p.x + step, p.y):
+		p.x += step
+	if absf(x - p.x) < 1.0 and fits(g, p, x, p.y):
+		p.x = x
+
+func place_at_safe_spot(g: Game, p: Player) -> void:
+	var partner = null
+	for q in g.players:
+		if q != p and not q.dead and not q.out and q.on_ground:
+			partner = q
+	if partner != null:
+		p.x = partner.x
+		p.y = partner.y - 24 if fits(g, p, partner.x, partner.y - 24) else partner.y
+	else:
+		p.x = p.safe_x; p.y = p.safe_y - 4
+	p.vx = 0; p.vy = 0
+	p.invuln = max(p.invuln, 1.6)
+	p.coyote = 0.0
+	p.jump_buffer = 0.0
+	p.jump_cut = false
+	p.crouching = false
+	p.hiding = false
+	p.throw_anim = 0.0
+	p.throw_cd = 0.0
+	p.on_ground = false
+	p.on_wall = false
+
+func try_pickup(g: Game, p: Player) -> void:
+	var best = null
+	var best_d := 9999.0
+	for c in g.crates:
+		if c.dead or c.carried:
+			continue
+		var dx: float = (c.x + c.w / 2.0) - (p.x + p.w / 2.0)
+		var dy: float = (c.y + c.h / 2.0) - (p.y + p.h / 2.0)
+		var d: float = abs(dx) + abs(dy)
+		var facing := (p.dir == 1 and dx > -10) or (p.dir == -1 and dx < 10)
+		var below: bool = abs(dx) < 12 and dy > 6 and dy < 20
+		if d < 30 and abs(dy) < 24 and (facing or below) and d < best_d:
+			best = c; best_d = d
+	if best != null:
+		p.carrying = best
+		best.carried = true; best.thrown = false; best.vx = 0; best.vy = 0
+		p.throw_cd = 0.08
+		synth.play("grab")
+
+func throw_crate(g: Game, p: Player, up: bool, down: bool) -> void:
+	var c: Crate = p.carrying
+	c.carried = false; c.thrown = true; c.owner = p; c.age = 0
+	p.throw_anim = 0.18
+	var vx := p.dir * 310.0 + p.vx * 0.3
+	var vy := -70.0
+	if up:
+		vx = p.dir * 50.0; vy = -500.0
+	elif down and not p.on_ground:
+		vx = p.dir * 40.0; vy = 320.0
+	elif down:
+		vx = p.dir * 90.0; vy = -80.0; c.thrown = false
+	c.x = p.x + (10 if p.dir == 1 else -10)
+	c.y = p.y - 6
+	if not fits(g, c, c.x, c.y):
+		if not place_free(g, c, p.x - 1, p.y - 6):
+			c.dead = true
+			p.carrying = null
+			p.throw_cd = 0.2
+			return
+	c.vx = vx; c.vy = vy
+	p.carrying = null
+	p.throw_cd = 0.2
+	synth.play("throw")
+
+func update_crates(g: Game, dt: float) -> void:
+	var lvl: Dictionary = g.level
+	for c in g.crates:
+		if c.dead or c.carried:
+			continue
+		c.age += dt
+		c.prev_y = c.y
+		if c.thrown:
+			var sx: float = c.x
+			var sy: float = c.y
+			var was_free := box_free(lvl, c.box())
+			c.vy = min(c.vy + GRAVITY * dt * (0.3 if c.age < 0.16 else 0.85), MAX_FALL)
+			c.x += c.vx * dt
+			var b: Rect2 = c.box()
+			var hb := Rect2(b.position.x, b.position.y + 2, b.size.x, b.size.y - 4)
+			for t in tiles_overlapping(lvl, hb):
+				if not is_solid(t[2]):
+					continue
+				if c.vx > 0:
+					c.x = t[0] * TILE - b.size.x - c.bx
+				elif c.vx < 0:
+					c.x = t[0] * TILE + TILE - c.bx
+				c.vx *= -0.25
+				c.thrown = false
+				b = c.box()
+				hb = Rect2(b.position.x, b.position.y + 2, b.size.x, b.size.y - 4)
+				synth.play("bump")
+			c.y += c.vy * dt
+			b = c.box()
+			c.on_ground = false
+			for t in tiles_overlapping(lvl, b):
+				var ty: int = t[1]
+				if is_solid(t[2]):
+					if c.vy > 0:
+						c.y = ty * TILE - b.size.y - c.by; c.on_ground = true
+					elif c.vy < 0:
+						c.y = ty * TILE + TILE - c.by
+					c.vy = 0
+					if abs(c.vx) < 40:
+						c.vx = 0; c.thrown = false
+					else:
+						c.vx *= 0.6
+					b = c.box()
+				elif t[2] == "P":
+					if c.vy > 0 and c.prev_y + c.by + b.size.y <= ty * TILE + 6:
+						c.y = ty * TILE - b.size.y - c.by; c.on_ground = true; c.vy = 0; c.vx *= 0.6
+						if abs(c.vx) < 40:
+							c.vx = 0; c.thrown = false
+						b = c.box()
+			if c.on_ground:
+				c.vx *= pow(0.02, dt)
+				if abs(c.vx) < 10:
+					c.vx = 0
+			if was_free and not box_free(lvl, c.box()):
+				c.x = sx; c.y = sy; c.vx = 0; c.thrown = false
+			if c.y > lvl["height"] * TILE + 80 or c.x < -40 or c.x > lvl["width"] * TILE + 40:
+				c.dead = true
+		else:
+			# resting / sliding crate: full tile collision (walls, ceilings, one-way platforms)
+			c.vy = min(c.vy + GRAVITY * dt, MAX_FALL)
+			c.vx = approach(c.vx, 0, 400 * dt)
+			move_and_collide(c, lvl, dt)
+			c.hit_hazard = false
+			if c.vy >= 0:
+				for mp in g.platforms:
+					var cb: Rect2 = c.box()
+					if cb.position.x < mp["x"] + mp["w"] and cb.end.x > mp["x"] and c.prev_y + c.by + cb.size.y <= mp["prev_y"] + 6 and cb.end.y >= mp["y"]:
+						c.y = mp["y"] - c.by - cb.size.y; c.vy = 0; c.on_ground = true
+						c.x += mp["x"] - mp["prev_x"]
+			if c.fell_out or c.y > lvl["height"] * TILE + 80:
+				c.dead = true
+	# thrown crates hit enemies and the boss
+	for c in g.crates:
+		if c.dead or c.carried:
+			continue
+		if not c.thrown and abs(c.vx) < 30:
+			continue
+		var cb: Rect2 = c.box()
+		for e in g.enemies:
+			if e.alive and cb.intersects(e.box()):
+				kill_enemy(g, e, c.owner)
+				c.vx *= 0.35; c.vy = -200; c.thrown = false
+				synth.play("hit")
+				g.shake = 0.2
+				g.hit_stop = max(g.hit_stop, 0.05)
+		var boss = g.boss
+		if boss != null and boss.alive and boss.invuln <= 0 and cb.intersects(boss.box()):
+			damage_boss(g, boss, 1, c.owner)
+			c.vx *= -0.4; c.vy = -220; c.thrown = false
+			g.hit_stop = max(g.hit_stop, 0.08)
+
+func kill_enemy(g: Game, e: Enemy, by = null, bonus := 1) -> void:
+	if not e.alive:
+		return
+	e.alive = false
+	e.dead = true
+	var who: Player = by if by != null else nearest_player(g, e.x, e.y)
+	var base := 150 if e.type == "beetle" else (120 if e.type == "bat" else (140 if e.type == "jumper" else 100))
+	var pts := base * bonus
+	who.score += pts
+	spawn_burst(g, e.x + e.w / 2.0, e.y + e.h / 2.0, "#ffd080", 6)
+	spawn_puff_ring(g, e.x + e.w / 2.0, e.y + e.h / 2.0, "#f0e8e0", 8)
+	spawn_sparkle(g, e.x + e.w / 2.0, e.y + e.h / 2.0 - 4, "#fff0a0", 4)
+	float_text(g, e.x, e.y - 6, "+%d" % pts, "#ffd966")
+	synth.play("enemy_die")
+	if randf() < 0.25:
+		g.items.append(Item.new(e.x + 2, e.y, "nut"))
+
+func update_enemies(g: Game, dt: float) -> void:
+	var lvl: Dictionary = g.level
+	for e in g.enemies:
+		if not e.alive:
+			continue
+		var p := nearest_player(g, e.x, e.y)
+		e.anim_t += dt
+		if e.stun > 0:
+			e.stun -= dt
+			continue
+		if e.type == "slime" or e.type == "beetle":
+			e.vx = e.dir * e.speed
+			e.vy = min(e.vy + GRAVITY * dt, MAX_FALL)
+			e.prev_y = e.y
+			var old_x: float = e.x
+			move_and_collide(e, lvl, dt)
+			if e.on_wall or abs(e.x - old_x) < 0.01:
+				e.dir *= -1
+			elif e.on_ground:
+				var ahead: float = e.x + e.w + 2 if e.dir > 0 else e.x - 2
+				var tx := int(floor(ahead / TILE))
+				var ty := int(floor((e.y + e.h + 2) / TILE))
+				var b1 := tile_at(lvl, tx, ty)
+				var b2 := tile_at(lvl, tx, ty - 1)
+				if not is_solid(b1) and b1 != "P" and not is_solid(b2) and b2 != "P":
+					e.dir *= -1
+		elif e.type == "bat":
+			e.phase += dt * 2.2
+			e.x += e.dir * e.speed * dt
+			e.y = e.base_y + sin(e.phase) * 18
+			var tx := int(floor((e.x + e.w + 2 if e.dir > 0 else e.x - 2) / TILE))
+			var ty := int(floor((e.y + e.h / 2.0) / TILE))
+			if is_solid(tile_at(lvl, tx, ty)) or e.x < 8 or e.x > lvl["width"] * TILE - 24:
+				e.dir *= -1
+		elif e.type == "mole":
+			e.pop_t -= dt
+			e.vy += GRAVITY * dt
+			e.prev_y = e.y
+			move_and_collide(e, lvl, dt)
+			if e.pop_t <= 0:
+				if e.hidden:
+					e.hidden = false; e.y = e.base_y - 2; e.vy = -220; e.pop_t = 1.4
+				else:
+					e.hidden = true; e.pop_t = 1.2; e.y = e.base_y + 6
+			if not e.hidden and abs(p.x - e.x) < 120:
+				e.dir = -1 if p.x < e.x else 1
+				e.x += e.dir * 18 * dt
+		elif e.type == "jumper":
+			e.vy = min(e.vy + GRAVITY * dt, MAX_FALL)
+			e.prev_y = e.y
+			e.vx = e.dir * e.speed
+			move_and_collide(e, lvl, dt)
+			if e.on_wall:
+				e.dir *= -1
+			if e.on_ground:
+				e.jump_t -= dt
+				e.vx = 0
+				if e.jump_t <= 0:
+					e.vy = -360
+					e.dir = -1 if p.x < e.x else 1
+					e.vx = e.dir * 70
+					e.jump_t = 1.4 + randf() * 0.6
+			else:
+				e.vx = e.dir * 70
+		if e.y > lvl["height"] * TILE + 100:
+			e.alive = false
+			e.dead = true
+		for q in g.players:
+			if q.dead or q.out or not e.alive:
+				continue
+			var pb: Rect2 = q.box()
+			var eb: Rect2 = e.box()
+			if not pb.intersects(eb):
+				continue
+			if q.hiding:
+				e.dir = -1 if e.x < q.x else 1
+				e.x += e.dir * 3
+				continue
+			if q.vy > 40 and pb.end.y - eb.position.y < 12 and not (e.type == "mole" and e.hidden):
+				q.combo = min(q.combo + 1, 5)
+				kill_enemy(g, e, q, q.combo)
+				var ctrl: Dictionary = CONTROLS_2P[q.idx] if g.players.size() > 1 else CONTROLS_1P
+				var hj := held(ctrl["jump"])
+				q.vy = -430.0 if hj else -260.0
+				q.jump_cut = not hj
+				q.on_ground = false
+				g.hit_stop = max(g.hit_stop, 0.04)
+			elif e.type == "mole" and e.hidden:
+				pass
+			elif q.invuln <= 0:
+				hurt_player(g, q, e.x + e.w / 2.0)
+
+func update_boss(g: Game, dt: float) -> void:
+	var boss = g.boss
+	if boss == null or not boss.alive:
+		return
+	var p := nearest_player(g, boss.x, boss.y)
+	var lvl: Dictionary = g.level
+	boss.anim_t += dt
+	if boss.invuln > 0:
+		boss.invuln -= dt
+	if not g.boss_active:
+		if live_players(g).any(func(q): return abs(q.x - boss.x) < 260):
+			g.boss_active = true
+			boss.state = "idle"; boss.state_t = 0.8; boss.crate_timer = 0
+			var on_fight := func():
+				state = "playing"
+				danger_t = 1.6
+				synth.play("alarm")
+				synth.play_music("final" if boss.kind == "baron" else "boss")
+			if story_enabled and not seen_boss.has(g.index):
+				seen_boss[g.index] = true
+				synth.stop_music()
+				start_story(Story.boss_panels(g.index, g.players.size() == 1), on_fight)
+			else:
+				on_fight.call()
+		else:
+			return
+	boss.crate_timer -= dt
+	if boss.crate_timer <= 0:
+		var near := 0
+		for c in g.crates:
+			if not c.dead and abs((c.x + c.w / 2.0) - (boss.x + boss.w / 2.0)) < 260:
+				near += 1
+		if near < 2:
+			for attempt in 8:
+				var sx: float = boss.x - (80 + randf() * 100)
+				var sy: float = boss.y - 60
+				var nc := Crate.new(sx, sy)
+				var clear := true
+				for t in tiles_overlapping(lvl, nc.box()):
+					if is_solid(t[2]):
+						clear = false
+				if clear and sx > 0:
+					g.crates.append(nc)
+					spawn_burst(g, sx + 8, sy + 8, "#e8c080", 6)
+					break
+		boss.crate_timer = 4.5
+	boss.vy = min(boss.vy + GRAVITY * dt, MAX_FALL)
+	boss.state_t -= dt
+	var dist: float = (p.x + p.w / 2.0) - (boss.x + boss.w / 2.0)
+	match boss.state:
+		"idle":
+			boss.vx = lerpf(boss.vx, 0.0, dt * 5)
+			if boss.state_t <= 0:
+				choose_boss_action(boss, p)
+		"charge":
+			boss.dir = -1 if dist < 0 else 1
+			boss.vx = boss.dir * (170.0 if boss.angry else 130.0)
+			if boss.state_t <= 0 or boss.on_wall:
+				boss.state = "idle"; boss.state_t = 0.7; boss.vx = 0
+		"jump":
+			if boss.on_ground and boss.state_t < 1.1:
+				boss.state = "idle"; boss.state_t = 0.6; boss.vx = 0
+				g.shake = 0.25
+				synth.play("hit")
+				spawn_burst(g, boss.x + 14, boss.y + 28, "#d8c8a0", 8)
+			else:
+				boss.vx = boss.dir * 80
+		"throw":
+			boss.vx = 0
+			if boss.state_t <= 0:
+				var d := -1 if dist < 0 else 1
+				boss.dir = d
+				g.projectiles.append({"x": boss.x + 10, "y": boss.y + 8, "vx": d * (200.0 if boss.angry else 160.0), "vy": -260.0, "w": 10, "h": 10, "dead": false})
+				synth.play("throw")
+				boss.state = "idle"; boss.state_t = 0.8
+		"stunned":
+			boss.vx = 0
+			if boss.state_t <= 0:
+				boss.state = "idle"; boss.state_t = 0.4
+	# never walk off a ledge into a pit
+	if boss.on_ground and boss.vx != 0:
+		var ahead: float = boss.x + boss.w + 4 if boss.vx > 0 else boss.x - 4
+		var tx := int(floor(ahead / TILE))
+		var feet := int(floor((boss.y + boss.h + 2) / TILE))
+		var ground := false
+		for ty in range(feet, feet + 3):
+			if is_solid(tile_at(lvl, tx, ty)) or tile_at(lvl, tx, ty) == "P":
+				ground = true
+		if not ground:
+			boss.vx = 0
+			if boss.state == "charge":
+				boss.state = "idle"; boss.state_t = 0.5
+	boss.prev_y = boss.y
+	move_and_collide(boss, lvl, dt)
+	if boss.fell_out or boss.y > lvl["height"] * TILE + 40:
+		boss.fell_out = false
+		boss.x = boss.home_x; boss.y = boss.home_y - 40; boss.vx = 0; boss.vy = 0
+		boss.state = "idle"; boss.state_t = 0.8
+		spawn_burst(g, boss.x + 14, boss.y + 14, "#d8c8a0", 10)
+	for q in g.players:
+		if q.dead or q.out or q.invuln > 0 or q.hiding:
+			continue
+		var pb: Rect2 = q.box()
+		var bb: Rect2 = boss.box()
+		if pb.intersects(bb):
+			var player_bottom_prev: float = pb.end.y - q.vy * dt
+			var stomp: bool = q.vy >= 0 and player_bottom_prev <= bb.position.y + 10.0
+			if stomp:
+				# solo un golpe efectivo desde arriba bota al jugador; si el jefe está
+				# invulnerable, el contacto se resuelve como un choque normal.
+				if boss.invuln <= 0:
+					damage_boss(g, boss, 1, q)
+					q.vy = -360
+					q.y = bb.position.y - q.by - q.bh - 2.0
+				else:
+					hurt_player(g, q, boss.x + boss.w / 2.0)
+			else:
+				hurt_player(g, q, boss.x + boss.w / 2.0)
+
+func choose_boss_action(boss: Boss, p: Player) -> void:
+	var dist := p.x - boss.x
+	boss.dir = -1 if dist < 0 else 1
+	if boss.hp <= 4:
+		boss.angry = true
+	var r := randf()
+	if abs(dist) > 120 and r < 0.35:
+		boss.state = "charge"; boss.state_t = 1.2 if boss.angry else 0.9
+	elif r < 0.55:
+		boss.state = "jump"; boss.state_t = 1.4; boss.vy = -420; boss.vx = boss.dir * 90; boss.on_ground = false
+		synth.play("jump")
+	elif r < 0.85:
+		boss.state = "throw"; boss.state_t = 0.5
+	else:
+		boss.state = "charge"; boss.state_t = 0.8
+
+func damage_boss(g: Game, boss: Boss, dmg: int, by = null) -> void:
+	if boss.invuln > 0 or not boss.alive:
+		return
+	var who: Player = by if by != null else nearest_player(g, boss.x, boss.y)
+	boss.hp -= dmg
+	boss.invuln = 0.8
+	boss.state = "stunned"; boss.state_t = 0.35
+	boss.vx = 80.0 if who.x < boss.x else -80.0
+	boss.vy = -120
+	g.shake = 0.3
+	spawn_burst(g, boss.x + 14, boss.y + 14, "#ffb0b0", 12)
+	synth.play("boss_hit")
+	who.score += 200
+	if boss.hp <= 0:
+		if boss.phase < boss.phases:
+			boss.phase += 1
+			boss.max_hp = 10 + boss.phase * 2
+			boss.hp = boss.max_hp
+			boss.invuln = 1.2; boss.angry = true
+			boss.state = "jump"; boss.state_t = 1.2; boss.vy = -420
+			show_msg("¡%s entra en fase %d!" % [boss.name, boss.phase])
+			synth.play("power")
+			spawn_burst(g, boss.x + 16, boss.y + 16, "#ffd966", 20)
+			g.crates.append(Crate.new(boss.x - 60, boss.y - 40))
+			g.crates.append(Crate.new(boss.x - 90, boss.y - 40))
+			return
+		boss.alive = false
+		boss.dead = true
+		g.projectiles.clear()
+		who.score += 2000
+		spawn_burst(g, boss.x + 16, boss.y + 16, "#ffd966", 30)
+		spawn_burst(g, boss.x + 16, boss.y + 16, "#ff8a8a", 20)
+		synth.play("win")
+		show_msg("¡%s derrotado! La salida está abierta." % boss.name)
+		open_boss_gate(g)
+		if g.pending_exit != null and g.exit == null:
+			var exd: Dictionary = g.pending_exit
+			g.exit = {"x": exd["x"], "y": exd["y"], "w": exd["w"], "h": exd["h"], "locked": false}
+			var ex_tx: int = int(exd.get("tx", int(exd["x"] / TILE)))
+			var ex_ty: int = int(exd.get("ty", int(exd["y"] / TILE)))
+			for ty in range(ex_ty, ex_ty + 2):
+				for tx in range(ex_tx, ex_tx + 2):
+					if ty >= 0 and ty < g.level["height"] and is_solid(tile_at(g.level, tx, ty)):
+						set_tile(g.level, tx, ty, ".")
+			g.tiles = null
+			g.pending_exit = null
+		elif g.exit != null:
+			g.exit["locked"] = false
+		g.items.append(Item.new(boss.x, boss.y - 10, "gem"))
+		g.items.append(Item.new(boss.x + 20, boss.y - 10, "heart"))
+		synth.play_music(g.level["music"])
+
+func open_boss_gate(g: Game) -> void:
+	if g.gate_tx < 0 or g.gate_open:
+		return
+	g.gate_open = true
+	for ty in g.level["height"]:
+		if tile_at(g.level, g.gate_tx, ty) == "!":
+			set_tile(g.level, g.gate_tx, ty, ".")
+	g.tiles = null
+	var gx := g.gate_tx * TILE + 8
+	for k in 8:
+		spawn_burst(g, gx, 12 + k * 20, "#ffd966", 3)
+	synth.play("door")
+
+func update_projectiles(g: Game, dt: float) -> void:
+	var lvl: Dictionary = g.level
+	for pr in g.projectiles:
+		if pr["dead"]:
+			continue
+		pr["vy"] += GRAVITY * dt * 0.7
+		pr["x"] += pr["vx"] * dt
+		pr["y"] += pr["vy"] * dt
+		var b := Rect2(pr["x"], pr["y"], pr["w"], pr["h"])
+		for t in tiles_overlapping(lvl, b):
+			if is_solid(t[2]):
+				pr["dead"] = true
+				spawn_burst(g, pr["x"] + 5, pr["y"] + 5, "#c8b090", 5)
+				break
+		if pr["y"] > lvl["height"] * TILE + 50:
+			pr["dead"] = true
+		for p in g.players:
+			if pr["dead"] or p.dead or p.out or not b.intersects(p.box()):
+				continue
+			if p.hiding:
+				pr["dead"] = true
+				spawn_burst(g, pr["x"] + 5, pr["y"] + 5, "#c8b090", 5)
+				synth.play("bump")
+			elif p.invuln <= 0:
+				hurt_player(g, p, pr["x"])
+				pr["dead"] = true
+	g.projectiles = g.projectiles.filter(func(pr): return not pr["dead"])
+
+func update_items(g: Game, dt: float) -> void:
+	for it in g.items:
+		if it.dead:
+			continue
+		if it.type == "spring":
+			for p in g.players:
+				if p.dead or p.out:
+					continue
+				var pb: Rect2 = p.box()
+				var sb: Rect2 = it.box()
+				if p.vy > 0 and pb.intersects(sb) and pb.end.y - sb.position.y < 10:
+					p.vy = it.power
+					p.jump_cut = true
+					p.on_ground = false
+					it.squash = 0.15
+					synth.play("jump")
+					spawn_burst(g, it.x + 8, it.y + 4, "#ffaaaa", 6)
+			if it.squash > 0:
+				it.squash -= dt
+			continue
+		if it.type == "sign":
+			continue
+		it.t += dt * 3
+		it.y = it.base_y + sin(it.t) * 2
+		for p in g.players:
+			if it.dead or p.dead or p.out or not p.box().intersects(it.box()):
+				continue
+			it.dead = true
+			if it.type == "nut":
+				p.score += 50; p.nuts += 1
+				synth.play("pickup")
+				float_text(g, it.x, it.y - 4, "+50", "#ffd966")
+				spawn_burst(g, it.x + 6, it.y + 6, "#ffd966", 3)
+				spawn_sparkle(g, it.x + 6, it.y + 6, "#ffe890", 5)
+				if p.nuts % 50 == 0 and p.lives < p.max_lives:
+					p.lives += 1
+					float_text(g, it.x, it.y - 14, "+1 VIDA", "#ff8aa0")
+			elif it.type == "gem":
+				p.score += 250; p.nuts += 5
+				synth.play("power")
+				float_text(g, it.x, it.y - 4, "+250", "#7af0ff")
+				spawn_burst(g, it.x + 6, it.y + 6, "#7af0ff", 5)
+				spawn_sparkle(g, it.x + 6, it.y + 6, "#c8faff", 8)
+			elif it.type == "heart":
+				p.score += 100
+				if p.lives < p.max_lives:
+					p.lives += 1
+					float_text(g, it.x, it.y - 4, "+1 VIDA", "#ff8aa0")
+				else:
+					float_text(g, it.x, it.y - 4, "+100", "#ff8aa0")
+				synth.play("power")
+				spawn_burst(g, it.x + 6, it.y + 6, "#ff8aa0", 5)
+				spawn_sparkle(g, it.x + 6, it.y + 6, "#ffd0dc", 7)
+
+func update_particles(g: Game, dt: float) -> void:
+	for p in g.particles:
+		p["life"] -= dt
+		p["vy"] += p["grav"] * dt
+		p["x"] += p["vx"] * dt
+		p["y"] += p["vy"] * dt
+	g.particles = g.particles.filter(func(p): return p["life"] > 0)
+	for t in g.texts:
+		t["life"] -= dt
+		t["y"] -= 20 * dt
+	g.texts = g.texts.filter(func(t): return t["life"] > 0)
+
+func update_platforms(g: Game, dt: float) -> void:
+	for mp in g.platforms:
+		mp["prev_x"] = mp["x"]; mp["prev_y"] = mp["y"]
+		var k := "x" if mp["axis"] == "h" else "y"
+		var base: float = mp["base_x"] if k == "x" else mp["base_y"]
+		mp[k] += mp["dir"] * mp["speed"] * dt
+		if mp[k] > base + mp["range"]:
+			mp[k] = base + mp["range"]; mp["dir"] = -1
+		if mp[k] < base - mp["range"]:
+			mp[k] = base - mp["range"]; mp["dir"] = 1
+
+func update_camera(g: Game, dt: float) -> void:
+	var lvl: Dictionary = g.level
+	var ps := live_players(g)
+	if ps.is_empty():
+		ps = g.players.filter(func(p): return not p.out)
+	if ps.is_empty():
+		return
+	var cx := 0.0
+	var cy := 0.0
+	for p in ps:
+		cx += p.x + p.w / 2.0
+		cy += p.y + p.h / 2.0
+	cx /= ps.size()
+	cy /= ps.size()
+	if ps.size() == 1:
+		cx += ps[0].dir * 24
+	var max_x: float = max(0, lvl["width"] * TILE - W)
+	var max_y: float = max(0, lvl["height"] * TILE - H)
+	g.cam_x = clampf(lerpf(g.cam_x, clampf(cx - W / 2.0, 0, max_x), min(1.0, dt * 6)), 0, max_x)
+	g.cam_y = clampf(lerpf(g.cam_y, clampf(cy - H / 2.0, 0, max_y), min(1.0, dt * 6)), 0, max_y)
+
+func complete_level(g: Game) -> void:
+	if g.completed:
+		return
+	g.completed = true
+	g.complete_timer = 1.5
+	for p in g.players:
+		if not p.out:
+			p.score += 500
+	synth.play("door")
+	show_msg("¡Nivel completado!")
+
+# ------------------------------------------------------------------ flow
+func start_level(index: int, keep_stats := false) -> void:
+	var prev: Array = game.players if game != null else []
+	level_index = index
+	game = load_level(index)
+	if keep_stats:
+		for p in game.players:
+			if p.idx < prev.size():
+				var old: Player = prev[p.idx]
+				p.lives = 2 if old.out or old.lives <= 0 else old.lives
+				p.score = old.score
+				p.nuts = old.nuts
+	state = "intro"
+	intro_t = 2.6
+	synth.stop_music()
+	update_camera(game, 1.0)
+
+func on_level_complete() -> void:
+	unlocked = min(GameData.LEVELS.size(), max(unlocked, level_index + 2))
+	write_save()
+	if level_index >= GameData.LEVELS.size() - 1:
+		var to_victory := func():
+			state = "victory"
+			menu_sel = 0
+			end_t = 0.7
+			synth.play_music("ending")
+			synth.play("win")
+		synth.play_music("ending")
+		start_story(Story.ENDING, to_victory)
+	else:
+		start_level(level_index + 1, true)
+
+func show_game_over() -> void:
+	state = "gameover"
+	menu_sel = 0
+	end_t = 0.7
+	synth.stop_music()
+	synth.play("lose")
+
+func toggle_pause() -> void:
+	if state == "playing":
+		state = "paused"
+		menu_sel = 0
+		synth.play("pause")
+		synth.stop_music()
+	elif state == "paused":
+		state = "playing"
+		synth.play_music(game.level["music"] if not game.boss_active or not game.boss.alive else ("final" if game.boss.kind == "baron" else "boss"))
+
+func go_menu() -> void:
+	state = "menu"
+	game = null
+	menu_sel = 0
+	synth.play_music("menu")
+
+func toggle_mute() -> void:
+	synth.set_muted(not synth.muted)
+	write_save()
+
+func total_score() -> int:
+	var s := 0
+	if game != null:
+		for p in game.players:
+			s += p.score
+	return s
+
+# ------------------------------------------------------------------ menus
+# Main-menu rows: vertical position of the first option.
+const MENU_OPTIONS_Y := 85.0
+
+func menu_items() -> Array:
+	return ["JUGAR", "JUGADORES: %d" % num_players, "NIVELES", "SONIDO: %s" % ("OFF" if synth.muted else "ON"), "SALIR DEL JUEGO"]
+
+func menu_nav(count: int) -> void:
+	if pressed(MENU_UP):
+		menu_sel = posmod(menu_sel - 1, count); synth.play("select")
+	if pressed(MENU_DOWN):
+		menu_sel = posmod(menu_sel + 1, count); synth.play("select")
+
+func update_menu() -> void:
+	var items := menu_items()
+	menu_nav(items.size())
+	var toggle_side := pressed(MENU_LEFT) or pressed(MENU_RIGHT)
+	if pressed(MENU_OK) or (toggle_side and menu_sel in [1, 3]):
+		synth.play("select")
+		menu_activate()
+
+func menu_activate() -> void:
+	match menu_sel:
+		0:
+			seen_boss.clear()
+			synth.play_music("story")
+			start_story(Story.INTRO, func(): start_level(0, false))
+		1:
+			num_players = 2 if num_players == 1 else 1
+		2:
+			state = "levelselect"
+			menu_sel = 0
+		3: toggle_mute()
+		4: quit_game()
+
+func quit_game() -> void:
+	get_tree().quit()
+
+func update_level_select() -> void:
+	var n: int = GameData.LEVELS.size()
+	if pressed(MENU_LEFT):
+		menu_sel = posmod(menu_sel - 1, n); synth.play("select")
+	if pressed(MENU_RIGHT):
+		menu_sel = posmod(menu_sel + 1, n); synth.play("select")
+	if pressed(MENU_UP) or pressed(MENU_DOWN):
+		menu_sel = posmod(menu_sel + 5, n); synth.play("select")
+	if pressed(MENU_BACK):
+		go_menu()
+		return
+	if pressed(MENU_OK):
+		if menu_sel + 1 <= unlocked:
+			synth.play("select")
+			start_level(menu_sel, false)
+		else:
+			synth.play("bump")
+
+func update_pause_menu() -> void:
+	menu_nav(3)
+	if pressed(MENU_OK):
+		synth.play("select")
+		match menu_sel:
+			0: toggle_pause()
+			1: start_level(level_index, false)
+			2: go_menu()
+
+func update_end_menu() -> void:
+	if end_t > 0:
+		end_t -= DT
+		just.clear()
+		return
+	var count := 2 if state == "gameover" else 1
+	menu_nav(count)
+	if pressed(MENU_OK):
+		synth.play("select")
+		if state == "gameover" and menu_sel == 0:
+			start_level(level_index, false)
+		else:
+			go_menu()
+
+# ------------------------------------------------------------------ story scenes
+func start_story(panels: Array, done: Callable) -> void:
+	if not story_enabled or panels.is_empty():
+		done.call()
+		return
+	story = panels
+	story_i = 0
+	story_chars = 0.0
+	story_t = 0.0
+	story_done = done
+	state = "story"
+	just.clear()
+
+func end_story() -> void:
+	story = []
+	var d := story_done
+	story_done = Callable()
+	if d.is_valid():
+		d.call()
+
+const STORY_NEXT := [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_Z, KEY_X, KEY_F, KEY_G, KEY_K, KEY_L, "Pad0Jump", "Pad1Jump", "Pad0Act", "Pad1Act"]
+
+func update_story() -> void:
+	story_t += DT
+	if story.is_empty():
+		return
+	var line: String = story[story_i]["text"]
+	var full: int = line.length()
+	var before := int(story_chars)
+	story_chars = minf(full, story_chars + DT * 42.0)
+	var now := int(story_chars)
+	if now != before and now % 3 == 0 and line[now - 1] != " ":
+		synth.play("blip")
+	if pressed([KEY_ESCAPE, KEY_P, KEY_BACKSPACE]):
+		end_story()
+		return
+	if pressed(STORY_NEXT):
+		if story_chars < full:
+			story_chars = full
+		else:
+			story_i += 1
+			story_chars = 0.0
+			synth.play("select")
+			if story_i >= story.size():
+				end_story()
+
+func draw_story() -> void:
+	if story.is_empty():
+		return
+	var p: Dictionary = story[story_i]
+	var who: String = p["who"]
+	# letterbox bars and the text box
+	Art.R(fb, 0, 0, W, 18, "#000000")
+	var by := H - 64.0
+	Art.R(fb, 0, by - 4, W, H - by + 4, "#000000")
+	Art.R(fb, 6, by, W - 12, 58, "#2a1c10"); Art.R(fb, 7, by + 1, W - 14, 56, "#100c14")
+	Art.R(fb, 6, by, W - 12, 1, "#c89040"); Art.R(fb, 6, by + 57, W - 12, 1, "#7a5420")
+	var tx := 16.0
+	var chars := 58
+	if who != "":
+		Art.R(fb, 12, by + 4, 50, 50, "#c89040"); Art.R(fb, 13, by + 5, 48, 48, "#1c1424")
+		var key := ""
+		var k := 1
+		if who == "nico" or who == "lila":
+			key = ("hero" if who == "nico" else "hero2") + ("_idle2_r" if int(story_t * 2) % 2 == 0 else "_idle_r")
+			k = 2
+		else:
+			key = "bb_%s%d" % [who, int(story_t * 3) % 2 + 1]
+		if S.has(key):
+			var img := StoryArt.big(S, key, k)
+			var src := Rect2i(Vector2i.ZERO, img.get_size())
+			var py := by + 53 - img.get_height()
+			if img.get_height() > 48:
+				src = Rect2i(0, 0, img.get_width(), 48)
+				py = by + 5
+			var px := 37 - src.size.x / 2
+			fb.blend_rect(img, src, Vector2i(int(px), int(py)))
+		text(Story.speaker_name(who), 70, by + 6, "#f8c860", 1, 0)
+		tx = 70.0
+		chars = 50
+	var lines := wrap_text(p["text"], chars)
+	var left := int(story_chars)
+	for i in lines.size():
+		var ln: String = lines[i]
+		var visible := clampi(left, 0, ln.length())
+		text(ln.substr(0, visible), tx, by + (18 if who != "" else 10) + i * 10, "#f8f0e0", 1, 0)
+		left -= ln.length() + 1
+	if story_chars >= p["text"].length() and int(story_t * 3) % 2 == 0:
+		Art.R(fb, W - 20, by + 48, 6, 2, "#f8c860"); Art.R(fb, W - 19, by + 50, 4, 1, "#f8c860"); Art.R(fb, W - 18, by + 51, 2, 1, "#f8c860")
+	text("ESC saltar", W - 8, 6, "#8a8aa0", 1, 2)
+
+# ------------------------------------------------------------------ save
+func load_save() -> void:
+	if not FileAccess.file_exists(save_path):
+		return
+	var f := FileAccess.open(save_path, FileAccess.READ)
+	var d = JSON.parse_string(f.get_as_text())
+	if d is Dictionary:
+		unlocked = clampi(int(d.get("unlocked", 1)), 1, GameData.LEVELS.size())
+		synth.set_muted(bool(d.get("muted", false)))
+
+func write_save() -> void:
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify({"unlocked": unlocked, "muted": synth.muted}))
+
+# ------------------------------------------------------------------ render
+var ox := 0.0
+var oy := 0.0
+
+func WR(x: float, y: float, w: float, h: float, col: String) -> void:
+	Art.R(fb, x - ox, y - oy, w, h, col)
+
+func blit(img: Image, x: float, y: float) -> void:
+	fb.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(int(round(x - ox)), int(round(y - oy))))
+
+func text(t: String, x: float, y: float, col: String, scale := 1, align := 0) -> void:
+	PixelFont.draw(fb, t, int(x), int(y), Art.C(col), scale, align, Color(0, 0, 0, 1))
+
+func render() -> void:
+	ox = 0; oy = 0
+	var story_bg: String = story[story_i]["bg"] if state == "story" and not story.is_empty() else ""
+	if state == "story" and story_bg != "game":
+		StoryArt.draw_scene(fb, story_bg, story_t, S)
+	elif game != null and state in ["playing", "paused", "intro", "gameover", "victory", "story"]:
+		render_game(game)
+	else:
+		render_menu_background()
+	ox = 0; oy = 0
+	match state:
+		"menu": draw_main_menu()
+		"levelselect": draw_level_select()
+		"intro": draw_intro()
+		"story": draw_story()
+		"playing":
+			if danger_t > 0:
+				draw_danger()
+		"paused":
+			fb.blend_rect(S["pause_dither"], Rect2i(0, 0, W, H), Vector2i.ZERO)
+			draw_panel_menu("PAUSA", ["CONTINUAR", "REINICIAR NIVEL", "SALIR AL MENÚ"], [])
+		"gameover":
+			fb.blend_rect(S["pause_dither"], Rect2i(0, 0, W, H), Vector2i.ZERO)
+			draw_panel_menu("GAME OVER", ["REINTENTAR", "MENÚ"], ["Puntuación: %d" % total_score()])
+		"victory":
+			fb.blend_rect(S["pause_dither"], Rect2i(0, 0, W, H), Vector2i.ZERO)
+			draw_panel_menu("¡VICTORIA!", ["VOLVER AL MENÚ"], ["Has rescatado el bosque", "y derrotado al Barón Mapache.", "Puntuación total: %d" % total_score()])
+	if msg_t > 0 and msg_text != "" and state != "story":
+		var w := PixelFont.width(msg_text) + 12
+		Art.R(fb, W / 2.0 - w / 2.0, 50, w, 14, "#101018")
+		Art.R(fb, W / 2.0 - w / 2.0, 50, w, 1, "#6a6c88"); Art.R(fb, W / 2.0 - w / 2.0, 63, w, 1, "#6a6c88")
+		text(msg_text, W / 2.0, 54, "#f8f8f8", 1, 1)
+	tex.update(fb)
+
+func render_game(g: Game) -> void:
+	var lvl: Dictionary = g.level
+	var cam_x := floorf(g.cam_x)
+	var cam_y := floorf(g.cam_y)
+	Art.draw_parallax(fb, lvl["theme"], cam_x, g.time)
+	ox = cam_x - (randf_range(-2, 2) if g.shake > 0 else 0.0)
+	oy = cam_y - (randf_range(-2, 2) if g.shake > 0 else 0.0)
+	var x0 := int(cam_x / TILE) - 1
+	var x1 := int((cam_x + W) / TILE) + 2
+	var y0 := int(cam_y / TILE) - 1
+	var y1 := int((cam_y + H) / TILE) + 2
+	var th: String = lvl["theme"]
+	# pits read as deep dark holes instead of showing the bottom of the sky
+	for tx in range(maxi(0, x0), mini(lvl["width"], x1 + 1)):
+		if is_solid(tile_at(lvl, tx, lvl["height"] - 1)):
+			continue
+		var top := -1
+		for d in range(1, 12):
+			top = floor_top(lvl, tx - d)
+			if top < 0:
+				top = floor_top(lvl, tx + d)
+			if top >= 0:
+				break
+		if top >= 0:
+			var py := top * TILE + 8
+			WR(tx * TILE, py, TILE, 4, "#4a3448")
+			WR(tx * TILE, py + 4, TILE, 6, "#2e2030")
+			WR(tx * TILE, py + 10, TILE, 400, "#160e1c")
+	# tiles: prepared once per level (variants, edges, depth, lips, decorations)
+	if g.tiles == null:
+		g.tiles = TileArt.build_level(lvl, T, S)
+	var cells: Array = g.tiles["cells"]
+	var over: Array = g.tiles["over"]
+	var c0 := maxi(0, x0)
+	var c1 := mini(cells.size() - 1, x1)
+	var sy0 := int(round(oy)) - 16
+	for tx in range(c0, c1 + 1):
+		for e in cells[tx]:
+			var ey: int = e[2]
+			if ey < sy0 or ey > sy0 + H + 16:
+				continue
+			if e[3]:
+				fb.blit_rect(e[0], Rect2i(0, 0, TILE, TILE), Vector2i(int(round(e[1] - ox)), int(round(ey - oy))))
+			else:
+				blit(e[0], e[1], ey)
+	for tx in range(maxi(0, c0 - 1), mini(cells.size() - 1, c1 + 1) + 1):
+		for e in over[tx]:
+			blit(e[0], e[1], e[2])
+	for mp in g.platforms:
+		for k in 3:
+			blit(TileArt.plat(T, th, k == 0, k == 2), mp["x"] + k * 16, mp["y"] - 4)
+	draw_boss_gate(g)
+	draw_shadows(g, cam_x)
+	if g.exit != null:
+		var ex: Dictionary = g.exit
+		var near_exit: bool = live_players(g).any(func(p): return abs((p.x + p.w / 2.0) - (ex["x"] + 12)) < 28 and abs((p.y + p.h / 2.0) - (ex["y"] + 16)) < 40)
+		if not ex["locked"]:
+			blit_c(Backdrop.glow(26 + int(g.time * 4) % 3, "#7af0ff", 0.34), ex["x"] + 12, ex["y"] + 16)
+		blit(S["door"], ex["x"], ex["y"])
+		if ex["locked"]:
+			for yy in range(0, 32, 2):
+				WR(ex["x"], ex["y"] + yy, 24, 1, "#2a1c2c")
+			text("JEFE", ex["x"] - ox + 12, ex["y"] - oy - 9, "#ffd966", 1, 1)
+		else:
+			for k in 4:
+				var a := g.time * 2.2 + k * TAU / 4.0
+				WR(ex["x"] + 12 + cos(a) * 17, ex["y"] + 16 + sin(a) * 21, 1, 1, "#e0fcff")
+				WR(ex["x"] + 12 + cos(a - 0.3) * 17, ex["y"] + 16 + sin(a - 0.3) * 21, 1, 1, "#7af0ff")
+			if near_exit:
+				# keep the hint fully on screen: the door sits close to the right edge
+				var tip := "ENTRA A LA PUERTA CON SALTO"
+				var tw := PixelFont.width(tip)
+				text(tip, clampf(ex["x"] - ox + 12 - tw / 2.0, 6, W - tw - 6), ex["y"] - oy - 10, "#f8f8f8", 1, 0)
+	for it in g.items:
+		if it.dead:
+			continue
+		match it.type:
+			"spring": blit(S["spring"], it.x, it.y + (3 if it.squash > 0 else 0))
+			"sign": Art.route_sign(fb, int(it.x - ox), int(it.y - oy))
+			_:
+				var bob := sin(g.time * 4 + it.t) * 2
+				var gl: Array = ITEM_GLOW.get(it.type, [])
+				if not gl.is_empty():
+					blit_c(Backdrop.glow(gl[1] + int(g.time * 3 + it.t) % 2, gl[0], gl[2]), it.x + 6, it.y + 6 + bob)
+				blit(S[it.type], it.x, it.y + bob)
+				if fposmod(g.time * 0.7 + it.t, 1.4) < 0.18:
+					var sx: float = it.x + (3 if it.type != "nut" else 4)
+					var sy: float = it.y + bob + 3
+					WR(sx - 1, sy, 3, 1, "#ffffff"); WR(sx, sy - 1, 1, 3, "#ffffff")
+	for c in g.crates:
+		if not c.dead and not c.carried:   # carried crates are drawn with their player
+			blit(S["crate"], c.x, c.y)
+	for e in g.enemies:
+		if e.alive:
+			draw_enemy(e, g.time)
+	if g.boss != null and g.boss.alive:
+		draw_boss(g.boss, g.time)
+	for p in g.players:
+		if not p.out:
+			draw_player(p, g.time)
+	if g.players.size() > 1:
+		for p in g.players:
+			if p.out or p.dead:
+				continue
+			var lift := 31 if (p.carrying != null and not p.hiding) else 17
+			text("P%d" % (p.idx + 1), p.x - ox + 8, p.y - oy - lift, "#f8d858" if p.idx == 0 else "#78d8f8", 1, 1)
+	for pr in g.projectiles:
+		blit(S["rock"], pr["x"], pr["y"])
+	for p in g.particles:
+		if p["life"] < 0.05:
+			continue
+		match p.get("shape", ""):
+			"puff":
+				var k: float = p["life"] / p["max"]
+				blit_c(FX.puff(int(p["r0"] + (1.0 - k) * p["grow"]), p["col"], 0.75 * k + 0.1), p["x"], p["y"])
+			"star":
+				var sx: float = round(p["x"])
+				var sy: float = round(p["y"])
+				WR(sx - 1, sy, 3, 1, p["col"]); WR(sx, sy - 1, 1, 3, p["col"])
+				if p["life"] > 0.3:
+					WR(sx - 2, sy, 1, 1, p["col"]); WR(sx + 2, sy, 1, 1, p["col"]); WR(sx, sy - 2, 1, 1, p["col"]); WR(sx, sy + 2, 1, 1, p["col"])
+				WR(sx, sy, 1, 1, "#ffffff")
+			_:
+				WR(round(p["x"]), round(p["y"]), p["size"], p["size"], p["col"])
+	Backdrop.ambient(fb, th, cam_x, g.time)
+	for vp in FX.vignette_parts(th):
+		var vi: Image = vp[0]
+		fb.blend_rect(vi, Rect2i(Vector2i.ZERO, vi.get_size()), Vector2i(vp[1], vp[2]))
+	for t in g.texts:
+		if t["life"] >= 0.05:
+			text(t["text"], t["x"] - ox + 6, t["y"] - oy - 6, t["col"], 1, 1)
+	ox = 0; oy = 0
+	if g.boss != null and g.boss.alive and g.boss_active:
+		draw_boss_bar(g.boss)
+	draw_hud(g)
+
+const ITEM_GLOW := {"nut": ["#ffd060", 9, 0.26], "gem": ["#7af0ff", 12, 0.36], "heart": ["#ff7a9a", 11, 0.32]}
+
+func blit_c(img: Image, x: float, y: float) -> void:
+	blit(img, x - img.get_width() / 2.0, y - img.get_height() / 2.0)
+
+# the first surface under (cx, feet): tiles, one-way planks or moving platforms; INF if none near
+func ground_below(g: Game, cx: float, feet: float) -> float:
+	var lvl: Dictionary = g.level
+	var tx := int(floor(cx / TILE))
+	var best := INF
+	var ty0 := int(floor((feet - 2) / TILE))
+	for ty in range(maxi(ty0, 0), ty0 + 7):
+		var ch := tile_at(lvl, tx, mini(ty, lvl["height"] - 1))
+		if ty >= lvl["height"] and not is_solid(ch):
+			break
+		if is_solid(ch) or ch == "P" or ch == "-":
+			var sy := float(ty * TILE)
+			if sy >= feet - 2:
+				best = sy
+			break
+	for mp in g.platforms:
+		if cx >= mp["x"] and cx <= mp["x"] + mp["w"] and mp["y"] >= feet - 2 and mp["y"] < best:
+			best = mp["y"]
+	return best
+
+# Barrier in front of the level exit. Solid ("!" tiles) while the boss lives;
+# the tiles are cleared and the energy field disappears once the guardian dies.
+func draw_boss_gate(g: Game) -> void:
+	if g.gate_tx < 0:
+		return
+	var gx := float(g.gate_tx * TILE)
+	var floor_y := float(g.level["height"] * TILE)
+	for ty in g.level["height"]:
+		var ch := tile_at(g.level, g.gate_tx, ty)
+		if ch == "!":
+			continue
+		if is_solid(ch):
+			floor_y = float(ty * TILE)
+			break
+	if g.gate_open:
+		# stubs left behind so the opened passage still reads as a gate
+		for side in [1.0, 12.0]:
+			WR(gx + side, floor_y - 5, 3, 5, "#3a2444")
+			WR(gx + side + 1, floor_y - 4, 1, 3, "#8a6a2a")
+			WR(gx + side, floor_y - 6, 3, 1, "#ffd966")
+		return
+	# frame posts
+	WR(gx + 1, 0, 2, floor_y, "#2e2030")
+	WR(gx + 13, 0, 2, floor_y, "#2e2030")
+	WR(gx + 2, 0, 1, floor_y, "#8a6a2a")
+	WR(gx + 14, 0, 1, floor_y, "#8a6a2a")
+	# dark energy panel between the posts
+	WR(gx + 4, 0, 8, floor_y, "#3a2408")
+	WR(gx + 5, 0, 1, floor_y, "#7a4a10")
+	WR(gx + 10, 0, 1, floor_y, "#7a4a10")
+	# energy bars drifting upward
+	var y := floor_y - fposmod(g.time * 28.0, 16.0)
+	while y > 0:
+		WR(gx + 3, y, 10, 2, "#7a4a10")
+		WR(gx + 4, y, 8, 1, "#ffd966")
+		y -= 16.0
+	# sparks running up the field
+	for k in 3:
+		var sy := floor_y - fposmod(g.time * 42.0 + k * 51.0, floor_y)
+		WR(gx + 5, sy, 6, 7, "#fff2b0")
+	# padlock at eye height
+	var ly := floor_y - 42.0
+	WR(gx + 4, ly, 8, 8, "#5a3a10")
+	WR(gx + 5, ly + 1, 6, 5, "#ffd966")
+	WR(gx + 7, ly + 2, 2, 2, "#7a4a10")
+	WR(gx + 6, ly - 2, 4, 2, "#8a6a2a")
+	WR(gx + 7, ly - 3, 2, 1, "#ffd966")
+
+func draw_shadow(g: Game, cx: float, feet: float, w: int) -> void:
+	var sy := ground_below(g, cx, feet)
+	if sy == INF or sy - feet > 100:
+		return
+	var k := clampf(1.0 - (sy - feet) / 110.0, 0.25, 1.0)
+	var sw := int(w * (0.55 + 0.45 * k))
+	blit(FX.shadow(sw, k), round(cx - sw / 2.0), sy - 2)
+
+func draw_shadows(g: Game, cam_x: float) -> void:
+	var lo := cam_x - 40
+	var hi := cam_x + W + 40
+	for it in g.items:
+		if not it.dead and it.type in ["nut", "gem", "heart"] and it.x > lo and it.x < hi:
+			draw_shadow(g, it.x + 6, it.base_y + 12, 8)
+	for c in g.crates:
+		if not c.dead and not c.carried and c.x > lo and c.x < hi:
+			draw_shadow(g, c.x + 8, c.y + 16, 16)
+	for e in g.enemies:
+		if e.alive and not (e.type == "mole" and e.hidden) and e.x > lo and e.x < hi:
+			draw_shadow(g, e.x + e.w / 2.0, e.y + e.h, 14)
+	if g.boss != null and g.boss.alive:
+		draw_shadow(g, g.boss.x + 14, g.boss.y + 30, 30)
+	for p in g.players:
+		if not p.out and not p.dead:
+			draw_shadow(g, p.x + 8, p.y + 16, 12)
+
+func draw_player(p: Player, time: float) -> void:
+	var blink := p.invuln > 0 and int(p.invuln * 12) % 2 == 0
+	if p.dead and int(time * 10) % 2 == 0:
+		return
+	if p.hiding and p.carrying != null:
+		var cx: float = round(p.x - 1)
+		var cy: float = round(p.y)
+		blit(S["crate"], cx, cy)
+		WR(cx + 5, cy + 5, 2, 2, "#f8f8f8"); WR(cx + 9, cy + 5, 2, 2, "#f8f8f8")
+		WR(cx + 6, cy + 6, 1, 1, "#1a1a1a"); WR(cx + 10, cy + 6, 1, 1, "#1a1a1a")
+		return
+	if blink and not p.dead:
+		return
+	var d := "r" if p.dir >= 0 else "l"
+	var holding := p.carrying != null
+	var pre := "hold" if holding else ""
+	var f := pre + ("idle2" if int(time * 2.5 + p.idx) % 2 == 0 else "idle")
+	if p.dead or (p.invuln > 0.8 and int(time * 18) % 2 == 0):
+		f = "hurt"
+	elif p.throw_anim > 0:
+		f = "throw"
+	elif not p.on_ground:
+		f = pre + ("jump" if p.vy < 60 else "fall")
+	elif p.crouching:
+		f = pre + "crouch"
+	elif abs(p.vx) > 10:
+		f = pre + "run%d" % (int(p.anim_t * 12) % 4 + 1)
+	elif not holding and int(time * 10 + p.idx * 7) % 37 == 0:
+		f = "blink"
+	# 24x24 sprite centred on the 12x15 hitbox, feet on the ground line
+	blit(S["%s_%s_%s" % [p.skin, f, d]], round(p.x) - 4, round(p.y) - 8)
+	if holding and not p.dead:
+		var c: Crate = p.carrying
+		blit(S["crate"], round(c.x), round(c.y))
+
+func draw_enemy(e: Enemy, time: float) -> void:
+	var t := int(time * 6 + e.phase) % 2 + 1
+	var side := "_l" if e.dir < 0 else ""
+	# 24x24 sprites: centred on the hitbox, feet on its bottom edge
+	var sx: float = round(e.x) - 5
+	var sy: float = round(e.y) - 9
+	match e.type:
+		"slime": blit(S["e_snail%d%s" % [t, side]], sx, sy)
+		"beetle": blit(S["e_beetle%d%s" % [int(time * 10 + e.phase) % 2 + 1, side]], sx, sy)
+		"bat": blit(S["e_wasp%d%s" % [int(time * 14 + e.phase) % 2 + 1, side]], sx, round(e.y) - 4)
+		"mole":
+			if e.hidden:
+				blit(S["e_mole_hidden"], sx, round(e.base_y) - 9)
+			else:
+				blit(S["e_mole%d" % t], sx, sy)
+		"jumper": blit(S["e_hop_%s%s" % ["ground" if e.on_ground else "air", side]], sx, sy)
+
+func draw_boss(b: Boss, time: float) -> void:
+	if b.invuln > 0 and int(b.invuln * 10) % 2 == 0:
+		return
+	var t := int(time * 4) % 2 + 1
+	var l := "l" if b.dir < 0 else ""
+	var key := "bb_%s%d%s" % [b.kind, t, l]
+	if not S.has(key):
+		key = "bb_mole%d%s" % [t, l]
+	if b.kind == "mole" and abs(b.vx) > 20 and b.on_ground:
+		var dx: float = round(b.x + (22 if b.dir < 0 else 2))
+		WR(dx, round(b.y + 24), 2, 2, "#8a5a32")
+		WR(dx + (-4 if b.dir < 0 else 4), round(b.y + 26), 2, 2, "#8a5a32")
+	# 40x40 sprite centred on the boss hitbox, feet on the ground
+	blit(S[key], round(b.x) - 6, round(b.y) - 9)
+
+func put_ui(img: Image, x: float, y: float) -> void:
+	fb.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(int(x), int(y)))
+
+# floating cards: lives per player, acorns + score, chapter + time
+func draw_hud(g: Game) -> void:
+	var x := 3
+	for p in g.players:
+		var w: int = 22 + (34 if p.out else p.max_lives * 9) + 3
+		put_ui(FX.panel(w, 17), x, 3)
+		var face: Image = S.get("ui_face_" + p.skin, null)
+		if face != null:
+			put_ui(face, x + 3, 5)
+		if p.out:
+			text("FUERA", x + 22, 8, "#a8a8b8")
+		else:
+			for i in p.max_lives:
+				var icon: Image = S["ui_heart_empty"]
+				if i < p.lives:
+					icon = S["ui_heart"] if p.idx == 0 else S["ui_heart2"]
+				put_ui(icon, x + 21 + i * 9, 7)
+		x += w + 3
+	var nuts := 0
+	for p in g.players:
+		nuts += p.nuts
+	var cnt := "%d" % nuts
+	var sc := "%06d" % total_score()
+	var w2 := 16 + PixelFont.width(cnt) + 8 + PixelFont.width(sc) + 5
+	put_ui(FX.panel(w2, 17), x, 3)
+	put_ui(S["nut"], x + 3, 5)
+	text(cnt, x + 16, 8, "#f8d8a8")
+	text(sc, x + w2 - 5, 8, "#f8d858", 1, 2)
+	var chap := Story.roman(g.index)
+	var name: String = SHORT_NAMES[g.index].to_upper()
+	var secs := int(g.time)
+	var tm := "%d:%02d" % [secs / 60, secs % 60]
+	var w3 := 5 + PixelFont.width(chap) + 6 + PixelFont.width(name) + 8 + 10 + PixelFont.width(tm) + 5
+	var x3 := W - 3 - w3
+	put_ui(FX.panel(w3, 17), x3, 3)
+	text(chap, x3 + 5, 8, "#f8d858")
+	var nx := x3 + 5 + PixelFont.width(chap) + 6
+	text(name, nx, 8, "#d8e8ff")
+	var cx := nx + PixelFont.width(name) + 8
+	put_ui(S["ui_clock"], cx, 7)
+	text(tm, cx + 10, 8, "#b8c8e0")
+
+var boss_trail := 1.0
+
+# framed health bar: the lost part fades out slowly so every hit reads
+func draw_boss_bar(b: Boss) -> void:
+	var frac := clampf(float(b.hp) / b.max_hp, 0.0, 1.0)
+	boss_trail = frac if boss_trail < frac else move_toward(boss_trail, frac, DT * 0.5)
+	var bw := 170.0
+	var bx := round((W - bw) / 2.0)
+	var by := 24.0
+	put_ui(FX.panel(int(bw) + 10, 22), bx - 5, by)
+	text(b.name.to_upper(), W / 2.0, by + 3, "#f8e0b0", 1, 1)
+	var y := by + 12
+	Art.R(fb, bx, y, bw, 6, "#3a0c14")
+	Art.R(fb, bx, y, round(bw * boss_trail), 6, "#f8e8d0")
+	var fw := round(bw * frac)
+	Art.R(fb, bx, y, fw, 6, "#e03a3a")
+	Art.R(fb, bx, y, fw, 2, "#ff8a7a")
+	Art.R(fb, bx, y + 5, fw, 1, "#a01c24")
+	if b.max_hp <= 24:
+		for i in range(1, b.max_hp):
+			Art.R(fb, bx + round(bw * i / b.max_hp), y, 1, 6, "#2a0810")
+
+func draw_panel(x: float, y: float, w: float, h: float) -> void:
+	Art.R(fb, x - 4, y - 4, w + 8, h + 8, "#101018")
+	Art.R(fb, x - 2, y - 2, w + 4, h + 4, "#6850b0")
+	Art.R(fb, x, y, w, h, "#282840")
+
+func draw_options(items: Array, y: float, sel: int) -> void:
+	for i in items.size():
+		var col := "#f8d858" if i == sel else "#f8f8f8"
+		text(items[i], W / 2.0, y + i * 14, col, 1, 1)
+		if i == sel:
+			var w := PixelFont.width(items[i])
+			text(">", W / 2.0 - w / 2.0 - 10, y + i * 14, "#f8d858")
+
+func draw_main_menu() -> void:
+	# logo
+	var lift := sin(clock * 2.0) * 2.0
+	for d in [[2, 2], [-1, 0], [1, 0], [0, -1], [0, 1]]:
+		text("RESCATE EN EL", W / 2.0 + d[0], 20 + d[1] + lift, "#1c0c08", 2, 1)
+		text("BOSQUE", W / 2.0 + d[0] * 2, 38 + d[1] * 2 + lift, "#1c0c08", 3, 1)
+	text("RESCATE EN EL", W / 2.0, 20 + lift, "#f8c860", 2, 1)
+	text("BOSQUE", W / 2.0, 38 + lift, "#f8a830", 3, 1)
+	Art.R(fb, W / 2.0 - 90, 64 + lift, 180, 1, "#c89040")
+	text("LA BELLOTA DE ÁMBAR", W / 2.0, 68 + lift, "#f8e8c0", 1, 1)
+	draw_panel(112, 82, W - 224, 68)
+	draw_options(menu_items(), MENU_OPTIONS_Y, menu_sel)
+	var help := "Flechas mover · Z saltar · X/1 caja · Abajo esconderse" if num_players == 1 else "J1: WASD F G/1 · J2: Flechas K L"
+	text(help, W / 2.0, 156, "#c8c8d8", 1, 1)
+	text("ESC pausa · M sonido · Teclado o mando", W / 2.0, 166, "#a8a8b8", 1, 1)
+
+func draw_level_select() -> void:
+	draw_panel(24, 24, W - 48, 160)
+	text("SELECCION DE NIVEL", W / 2.0, 34, "#f8d858", 1, 1)
+	for i in GameData.LEVELS.size():
+		var cx := 48 + (i % 5) * 60
+		var cy := 56 + int(i / 5) * 56
+		var locked := i + 1 > unlocked
+		Art.R(fb, cx - 2, cy - 2, 52, 44, "#f8d858" if i == menu_sel else "#8c78d0")
+		Art.R(fb, cx, cy, 48, 40, "#2a2a3a" if locked else "#483080")
+		text("%d" % (i + 1), cx + 24, cy + 6, "#a8a8b8" if locked else "#f8f8f8", 2, 1)
+		text(SHORT_NAMES[i].substr(0, 7), cx + 24, cy + 28, "#a8a8b8" if locked else "#b8e2ff", 1, 1)
+	text("Flechas elegir · Z jugar · X volver", W / 2.0, 170, "#a8a8b8", 1, 1)
+
+func draw_intro() -> void:
+	# epic chapter card: letterbox, roman numeral, title sliding in
+	var k: float = clampf((2.6 - intro_t) / 0.5, 0.0, 1.0)
+	var e := 1.0 - pow(1.0 - k, 3.0)
+	fb.blend_rect(S["pause_dither"], Rect2i(0, 0, W, H), Vector2i.ZERO)
+	var bar := 70.0 * e
+	Art.R(fb, 0, 0, W, bar, "#000000")
+	Art.R(fb, 0, H - bar, W, bar, "#000000")
+	Art.R(fb, 0, 72, W, 82, "#0a0610")
+	Art.R(fb, 0, 72, W, 1, "#c89040"); Art.R(fb, 0, 153, W, 1, "#c89040")
+	var ch: Array = Story.CHAPTERS[mini(level_index, Story.CHAPTERS.size() - 1)]
+	var cap := "CAPÍTULO " + Story.roman(level_index)
+	var slide := (1.0 - e) * 260.0
+	text(cap, W / 2.0 - slide, 82, "#c89040", 1, 1)
+	Art.R(fb, W / 2.0 - 110 - slide, 85, 60, 1, "#7a5420"); Art.R(fb, W / 2.0 + 50 - slide, 85, 60, 1, "#7a5420")
+	var title: String = ch[0]
+	var sc := 2 if PixelFont.width(title, 2) < W - 16 else 1
+	text(title, W / 2.0 + slide, 98, "#f8e8c0", sc, 1)
+	var lines := wrap_text(ch[1], 54)
+	for i in lines.size():
+		text(lines[i], W / 2.0, 124 + i * 10, "#b8a8c8", 1, 1)
+	var hint := wrap_text(game.level["hint"], 58)
+	for i in hint.size():
+		text(hint[i], W / 2.0, H - 60 + i * 10, "#7a7a90", 1, 1)
+
+func draw_danger() -> void:
+	# flashing alarm band when a guardian appears
+	var on := int(danger_t * 8) % 2 == 0
+	Art.R(fb, 0, 90, W, 46, "#000000")
+	Art.R(fb, 0, 92, W, 30, "#a01818" if on else "#600c10")
+	var o := int(clock * 40) % 20
+	for x in range(-30, W + 30, 20):
+		Art.R(fb, x + o, 92, 10, 3, "#f8d040"); Art.R(fb, x - o, 119, 10, 3, "#f8d040")
+	text("¡PELIGRO!", W / 2.0, 99, "#f8f8f8" if on else "#f8a0a0", 2, 1)
+	if game != null and game.boss != null:
+		text(game.boss.name.to_upper(), W / 2.0, 126, "#f8d040", 1, 1)
+
+func draw_panel_menu(title: String, items: Array, lines: Array) -> void:
+	var h := 40 + lines.size() * 10 + items.size() * 14
+	var y := (H - h) / 2.0
+	draw_panel(64, y, W - 128, h)
+	text(title, W / 2.0, y + 8, "#f8d858", 2, 1)
+	for i in lines.size():
+		text(lines[i], W / 2.0, y + 28 + i * 10, "#f8f8f8", 1, 1)
+	draw_options(items, y + 30 + lines.size() * 10, menu_sel)
+
+func wrap_text(t: String, max_chars: int) -> Array:
+	var out: Array = []
+	var line := ""
+	for word in t.split(" "):
+		if line.length() + word.length() + 1 > max_chars and line != "":
+			out.append(line)
+			line = word
+		else:
+			line = word if line == "" else line + " " + word
+	if line != "":
+		out.append(line)
+	return out
+
+func render_menu_background() -> void:
+	StoryArt.draw_scene(fb, "title", clock, S)
+	# the two heroes running along the bottom with a crate
+	var hx := int(fmod(clock * 60, W + 80)) - 50
+	var f := int(clock * 12) % 4 + 1
+	Art.R(fb, 0, H - 12, W, 12, "#06040e")
+	fb.blend_rect(S["hero_holdrun%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx + 26, H - 36))
+	fb.blend_rect(S["crate"], Rect2i(0, 0, 16, 16), Vector2i(hx + 30, H - 50))
+	fb.blend_rect(S["hero2_run%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx, H - 36))
