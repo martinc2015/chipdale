@@ -6,14 +6,14 @@ Todo el arte, la música y los efectos se generan por código (no hay archivos d
 
 ## Jugar en la web
 
-La carpeta `plataformas-nes/` es el export Web completo de Godot (`index.html` + `index.wasm` +
-`index.pck` + `index.js` y assets, con rutas relativas). Con **GitHub Pages** activado desde la rama
+El export Web completo de Godot (`index.html` + `index.wasm` + `index.pck` + `index.js` y assets,
+con rutas relativas) vive en la **raíz del repo**. Con **GitHub Pages** activado desde la rama
 `main` (origen: raíz del repo), el juego queda en
-**https://martinc2015.github.io/chipdale/plataformas-nes/**.
-También anda con cualquier servidor estático, por ejemplo localmente:
+**https://martinc2015.github.io/chipdale/**.
+También anda con cualquier servidor estático, por ejemplo localmente desde la raíz del repo:
 
 ```
-python -m http.server 8060 --directory plataformas-nes
+python -m http.server 8060 --bind 127.0.0.1
 ```
 
 y abrí `http://127.0.0.1:8060`.
@@ -44,7 +44,8 @@ rescate-godot/      Proyecto Godot 4.7 (código y escenas)
   scripts/          main.gd (lógica), game_data.gd (niveles), synth.gd (música/SFX), arte procedural
   tests/            run_tests.gd, fuzz.gd, shots.gd, bench.gd, perf.gd
   export_presets.cfg  Presets "Web" y "Windows Desktop"
-plataformas-nes/    Export Web listo para GitHub Pages (index.html, index.wasm, index.pck, ...)
+index.html (+ index.wasm, index.pck, index.js, ...)
+                    Export Web en la raíz del repo, listo para GitHub Pages
 ```
 
 No se suben (están en `.gitignore`): `tools/` (Godot local), `dist/` (build de Windows),
@@ -57,7 +58,7 @@ No se suben (están en `.gitignore`): `tools/` (Godot local), `dist/` (build de 
 2. Abrí la carpeta `rescate-godot/` en el editor y apretá F5, o usá `rescate-godot/jugar.bat`
    (busca Godot en `../tools/godot`).
 3. Para exportar: menú Proyecto → Exportar. Los presets ya apuntan a
-   `../plataformas-nes/index.html` (Web) y `../dist/Rescate en el Bosque/RescateEnElBosque.exe` (Windows).
+   `../index.html` (Web, en la raíz del repo) y `../dist/Rescate en el Bosque/RescateEnElBosque.exe` (Windows).
 
 ## Pruebas
 
@@ -70,7 +71,7 @@ Estado: 87 chequeos OK y fuzz sin problemas en los 10 niveles (1 y 2 jugadores).
 
 ## Nota sobre la subida a GitHub
 
-- El código y el export Web pesan ~39 MB en total, pero `plataformas-nes/index.wasm` (37,7 MB)
+- El código y el export Web pesan ~39 MB en total, pero `index.wasm` (37,7 MB)
   **supera el límite de 25 MB de la subida por la web de GitHub**: usá GitHub Desktop o `git push`.
 - Ningún archivo del repo debe superar 100 MB (límite duro de GitHub). Por eso el `.exe` de
   Windows y el de Godot quedan fuera: el primero va en Releases y el segundo se descarga.
