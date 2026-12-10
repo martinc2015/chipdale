@@ -2247,9 +2247,9 @@ func draw_main_menu() -> void:
 	text("LA BELLOTA DE ÁMBAR", W / 2.0, 68 + lift, "#f8e8c0", 1, 1)
 	draw_panel(112, 82, W - 224, 68)
 	draw_options(menu_items(), MENU_OPTIONS_Y, menu_sel)
-	var help := "Flechas mover · Z saltar · X/1/. caja · Abajo esconderse" if num_players == 1 else "J1: WASD F G/1/. · J2: Flechas K L"
-	text(help, W / 2.0, 156, "#c8c8d8", 1, 1)
-	text("ESC pausa · M sonido · Teclado o mando", W / 2.0, 166, "#a8a8b8", 1, 1)
+	var help_lines := ["MOVER: flechas o WASD", "SALTAR: Z o Espacio", "CAJA (agarrar/tirar): X, 1 o punto", "Abajo con caja: esconderse · ESC pausa"] if num_players == 1 else ["J1: WASD mover · F saltar · G,1,. caja", "J2: flechas mover · K saltar · L caja", "CAJA: agarrar/tirar · Abajo: esconderse", "ESC pausa · M sonido · Teclado o mando"]
+	for i in help_lines.size():
+		text(help_lines[i], W / 2.0, 152 + i * 11, "#c8c8d8" if i < 3 else "#a8a8b8", 1, 1)
 
 func draw_level_select() -> void:
 	draw_panel(24, 24, W - 48, 160)
