@@ -789,6 +789,8 @@ func update_game(g: Game, dt: float) -> void:
 	for p in g.players:
 		var ctrl: Dictionary = CONTROLS_2P[p.idx] if g.players.size() > 1 else CONTROLS_1P
 		update_player(g, p, read_input(ctrl), dt)
+		if game != g or state != "playing":
+			return
 	limit_spread(g)
 	update_crates(g, dt)
 	update_enemies(g, dt)
@@ -862,6 +864,9 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 					show_game_over()
 				else:
 					show_msg("Jugador %d fuera." % (p.idx + 1))
+			elif g.players.size() == 1:
+				start_level(g.index, true)
+				game.players[0].invuln = 2.0
 			else:
 				p.dead = false
 				p.lives = p.max_lives
@@ -1818,14 +1823,9 @@ func update_end_menu() -> void:
 		end_t -= DT
 		just.clear()
 		return
-	var count := 2 if state == "gameover" else 1
-	menu_nav(count)
-	if pressed(MENU_OK):
+	if pressed(MENU_OK) or (state == "gameover" and pressed(MENU_BACK)):
 		synth.play("select")
-		if state == "gameover" and menu_sel == 0:
-			start_level(level_index, false)
-		else:
-			go_menu()
+		go_menu()
 
 # ------------------------------------------------------------------ story scenes
 func start_story(panels: Array, done: Callable) -> void:
@@ -1984,7 +1984,7 @@ func render() -> void:
 			draw_panel_menu("PAUSA", ["CONTINUAR", "REINICIAR NIVEL", "SALIR AL MENÚ"], [])
 		"gameover":
 			fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
-			draw_panel_menu("GAME OVER", ["REINTENTAR", "MENÚ"], ["Puntuación: %d" % total_score()])
+			draw_panel_menu("GAME OVER", ["VOLVER AL MENÚ"], ["Puntuación: %d" % total_score()])
 		"victory":
 			fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
 			draw_panel_menu("¡VICTORIA!", ["VOLVER AL MENÚ"], ["Has rescatado el bosque", "y derrotado al Barón Mapache.", "Puntuación total: %d" % total_score()])

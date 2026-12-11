@@ -286,9 +286,16 @@ func life_reserve_checks() -> void:
 	g.items = [m.Item.new(p.x, p.y, "nut"), m.Item.new(p.x, p.y, "heart")]
 	m.update_items(g, 0.0)
 	check("heart and acorn rewards heal without granting attempts", p.lives == 4 and p.attempts == 5)
+	var spawn := Vector2(p.x, p.y)
 	var elapsed_deaths := 0
 	var schedule_ok := true
 	for remaining in [4, 3, 2, 1, 0]:
+		var old_game = g
+		p.x = spawn.x + 60
+		p.safe_x = p.x
+		p.score = 700
+		p.nuts = 14
+		g.boss.hp = 1
 		p.lives = 1
 		p.invuln = 0
 		if remaining == 4:
@@ -303,16 +310,26 @@ func life_reserve_checks() -> void:
 		elapsed_deaths += 1
 		frames(90)
 		if remaining > 0:
-			schedule_ok = schedule_ok and not p.dead and not p.out and p.lives == 5 and p.invuln > 0 and m.state == "playing"
+			wait_playing()
+			g = m.game
+			p = g.players[0]
+			schedule_ok = schedule_ok and g != old_game and m.level_index == 0 and p.attempts == remaining
+			schedule_ok = schedule_ok and Vector2(p.x, p.y).distance_to(spawn) < 1.0
+			schedule_ok = schedule_ok and not p.dead and not p.out and p.lives == 5 and p.invuln > 0
+			schedule_ok = schedule_ok and p.score == 700 and p.nuts == 14 and g.boss.hp == g.boss.max_hp
+			g.enemies.clear()
 		else:
-			schedule_ok = schedule_ok and p.out and p.attempts == 0 and m.state == "gameover"
-	check("exactly five deaths; first four respawn and fifth ends the game", schedule_ok and elapsed_deaths == 5)
+			schedule_ok = schedule_ok and g == m.game and p.out and p.attempts == 0 and m.state == "gameover"
+	check("first four full deaths reload the level from its initial spawn, fifth shows Game Over", schedule_ok and elapsed_deaths == 5)
 	frames(50)
+	check("Game Over stays visible until a button is pressed", m.state == "gameover")
+	tap(KEY_ENTER)
+	check("Game Over confirmation returns to the main menu", m.state == "menu" and m.game == null)
 	tap(KEY_ENTER)
 	wait_playing()
 	g = m.game
 	p = g.players[0]
-	check("new attempt from game over resets both counters", p.attempts == 5 and p.lives == 5)
+	check("a new run from the main menu resets both counters", m.level_index == 0 and p.attempts == 5 and p.lives == 5)
 	p.attempts = 3
 	p.lives = 2
 	m.on_level_complete()
@@ -459,7 +476,19 @@ func regressions() -> void:
 	check("game over ignores mashed jump", m.state == "gameover")
 	frames(50)
 	tap(KEY_ENTER)
-	check("game over menu still works", m.state == "intro")
+	check("game over menu still works", m.state == "menu" and m.game == null)
+	start(1)
+	m.show_game_over()
+	frames(50)
+	m._on_web_touch(["jump", true])
+	frames(2)
+	m._on_web_touch(["jump", false])
+	check("touch A returns from Game Over to the main menu", m.state == "menu" and m.game == null)
+	start(1)
+	m.show_game_over()
+	frames(50)
+	tap(KEY_ESCAPE)
+	check("Escape returns from Game Over to the main menu", m.state == "menu" and m.game == null)
 
 func story_checks() -> void:
 	m.story_enabled = true
