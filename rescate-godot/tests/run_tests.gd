@@ -57,23 +57,23 @@ func run() -> void:
 	frames(5)
 	shot("00-menu")
 	check("menu shows", m.state == "menu")
-	var missing_jacket: Array = []
+	var missing_vest: Array = []
 	for sprite in m.S:
 		if not sprite.begins_with("hero_") and not sprite.begins_with("hero2_"):
 			continue
 		var img: Image = m.S[sprite]
-		var cloth := "437bc8" if sprite.begins_with("hero_") else "a268b5"
-		var has_jacket := false
+		var cloth := "2b2d36"
+		var has_vest := false
 		for yy in img.get_height():
 			for xx in img.get_width():
 				if img.get_pixel(xx, yy).to_html(false) == cloth:
-					has_jacket = true
-		if not has_jacket:
-			missing_jacket.append(sprite)
-	check("both mice have their own jacket in all frames and directions", missing_jacket.is_empty(), str(missing_jacket))
+					has_vest = true
+		if not has_vest:
+			missing_vest.append(sprite)
+	check("both mice wear the black vest in all frames and directions", missing_vest.is_empty(), str(missing_vest))
 	var nico_idle: Image = m.S["hero_idle_r"]
 	var lila_idle: Image = m.S["hero2_idle_r"]
-	check("jackets have sleeve cuffs and keep the paws exposed", nico_idle.get_pixel(15, 16).to_html(false) == "81b3ec" and lila_idle.get_pixel(15, 16).to_html(false) == "d7a8e1" and nico_idle.get_pixel(15, 17).to_html(false) == "f0e8e0" and lila_idle.get_pixel(15, 17).to_html(false) == "fff4e0")
+	check("biker vests leave the arms bare", nico_idle.get_pixel(15, 16).to_html(false) == "70708c" and lila_idle.get_pixel(15, 16).to_html(false) == "ac8448")
 	check("menu starts on JUGAR", m.menu_sel == 0 and m.menu_items()[0] == "JUGAR")
 	# the cursor stays visible, but pointer events must not move or activate menu rows
 	m.menu_sel = 1

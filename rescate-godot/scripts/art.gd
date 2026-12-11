@@ -91,12 +91,12 @@ static func route_sign(img: Image, x: int, y: int) -> void:
 # so every animation frame stays consistent. Facing right; flipped for left.
 const HERO_PALS := {
 	"hero": {"o": "#1c1424", "f": "#a8a8c0", "F": "#70708c", "b": "#f0e8e0", "i": "#f4a0b8", "s": "#f88c30", "S": "#b85418",
-		"k": "#101018", "w": "#ffffff", "n": "#e8607a", "h": "#7a3c24", "t": "#d890a4", "c": "#f8c8c8",
-		"v": "#437bc8", "V": "#28467c", "u": "#81b3ec", "j": "#e8be72"},
+		"k": "#101018", "w": "#ffffff", "n": "#e8607a", "h": "#7a3c24", "t": "#d890a4", "c": "#f8c8c8"},
 	"hero2": {"o": "#1c1424", "f": "#e0b878", "F": "#ac8448", "b": "#fff4e0", "i": "#f4a0b8", "s": "#30c8b8", "S": "#168c80",
-		"k": "#101018", "w": "#ffffff", "n": "#e8607a", "h": "#5c3c90", "t": "#e8a8a0", "c": "#f8c8c0",
-		"v": "#a268b5", "V": "#5d3a76", "u": "#d7a8e1", "j": "#e8be72"},
+		"k": "#101018", "w": "#ffffff", "n": "#e8607a", "h": "#5c3c90", "t": "#e8a8a0", "c": "#f8c8c0"},
 }
+
+const BIKER_LEATHER := {"v": "#2b2d36", "V": "#181923", "u": "#555b69", "j": "#bdc6cf"}
 
 static func _disc(g: Dictionary, cx: float, cy: float, rx: float, ry: float, key: String, shade := "") -> void:
 	for y in range(int(floor(cy - ry)) - 1, int(ceil(cy + ry)) + 1):
@@ -121,23 +121,24 @@ static func _outline(g: Dictionary) -> void:
 	for q in add:
 		g[q] = "o"
 
-# Paint the jacket body only on torso pixels, before the sleeves and scarf are layered in.
-static func _jacket_torso(g: Dictionary, top: int, bottom: int) -> void:
+# Sleeveless leather vest with a slanted lapel and metal zipper pull.
+static func _biker_vest(g: Dictionary, top: int, bottom: int) -> void:
 	for y in range(top, bottom):
+		var lapel_x := 13 if y < top + 4 else 12
 		for x in range(7, 17):
 			var p := Vector2i(x, y)
 			var torso: String = g.get(p, "")
-			if torso not in ["f", "F", "b"] or (torso == "b" and x in [13, 14]):
+			if torso not in ["f", "F", "b"] or (torso == "b" and x > lapel_x and x <= 14):
 				continue
 			if y == bottom - 1 or x <= 8 or torso == "F":
 				g[p] = "V"
-			elif x == 12 and y < bottom - 2:
+			elif x == lapel_x or (x == 10 and y == top + 2):
 				g[p] = "u"
 			else:
 				g[p] = "v"
-	var button := Vector2i(11, bottom - 3)
-	if g.get(button) == "v":
-		g[button] = "j"
+	var zipper_pull := Vector2i(12, bottom - 3)
+	if g.get(zipper_pull) in ["v", "u"]:
+		g[zipper_pull] = "j"
 
 # pose: legs [front dx, front dy, back dx, back dy], body bob, crouch, arms, eyes, scarf, tail phase
 static func _mouse(pal: Dictionary, legs: Array, bob: int, crouch: bool, arms: String, eyes: String, scarf: String, tail: int) -> Image:
@@ -147,18 +148,16 @@ static func _mouse(pal: Dictionary, legs: Array, bob: int, crouch: bool, arms: S
 	_rect(g, 7 + legs[2], 20 + legs[3], 2, 2, "F")
 	_rect(g, 6 + legs[2], 21 + legs[3], 4, 2, "h")
 	if arms == "up":
-		_rect(g, 6, dy, 2, 2, "F")
-		_rect(g, 6, 2 + dy, 2, 3, "V")
+		_rect(g, 6, dy, 2, 5, "F")
 	if arms == "out":
-		_rect(g, 3, 12 + dy, 1, 2, "F")
-		_rect(g, 4, 12 + dy, 3, 2, "V")
+		_rect(g, 3, 12 + dy, 4, 2, "F")
 	# body
 	if crouch:
 		_disc(g, 11.5, 17.5 + bob, 5.5, 3.8, "f", "F")
 	else:
 		_disc(g, 11.5, 15.5 + dy, 4.6, 4.8, "f", "F")
 	_disc(g, 13.2, 16.5 + dy - (1 if crouch else 0), 2.4, 3.0 if not crouch else 2.2, "b")
-	_jacket_torso(g, 15 + bob if crouch else 12 + dy, 21 + bob if crouch else 20 + dy)
+	_biker_vest(g, 15 + bob if crouch else 12 + dy, 21 + bob if crouch else 20 + dy)
 	# front foot and leg
 	_rect(g, 12 + legs[0], 20 + legs[1], 2, 2, "f")
 	_rect(g, 12 + legs[0], 21 + legs[1], 5, 2, "h")
@@ -174,23 +173,18 @@ static func _mouse(pal: Dictionary, legs: Array, bob: int, crouch: bool, arms: S
 	# scarf band
 	_rect(g, 9, 11 + dy, 9, 1, "s")
 	_rect(g, 9, 12 + dy, 8, 1, "S")
-	# Front sleeves follow the existing poses and leave the paws exposed.
+	# Bare arms keep the biker vests clearly sleeveless.
 	if arms == "side":
-		_rect(g, 15, 14 + dy, 2, 2, "V")
-		_rect(g, 15, 16 + dy, 2, 1, "u")
+		_rect(g, 15, 14 + dy, 2, 3, "F")
 		_rect(g, 15, 17 + dy, 2, 1, "b")
 	elif arms == "up":
-		_rect(g, 18, dy, 2, 2, "b")
-		_rect(g, 18, 2 + dy, 2, 1, "u")
-		_rect(g, 18, 3 + dy, 2, 2, "v")
+		_rect(g, 18, dy, 2, 5, "f")
+		_rect(g, 18, dy, 2, 1, "b")
 	elif arms == "throw":
-		_rect(g, 15, 13 + dy, 4, 2, "v")
-		_rect(g, 19, 13 + dy, 1, 2, "u")
+		_rect(g, 15, 13 + dy, 5, 2, "f")
 		_rect(g, 20, 13 + dy, 2, 2, "b")
 	elif arms == "out":
-		_rect(g, 16, 12 + dy, 2, 2, "v")
-		_rect(g, 18, 12 + dy, 1, 2, "u")
-		_rect(g, 19, 12 + dy, 1, 2, "f")
+		_rect(g, 16, 12 + dy, 4, 2, "f")
 	# scarf end trailing behind, drawn before the outline so it gets one
 	match scarf:
 		"wave0":
@@ -236,7 +230,7 @@ static func build_heroes(S: Dictionary) -> void:
 	var stand := [0, 0, 0, 0]
 	var runs := [[3, -1, -3, 0], [1, 0, -1, -2], [-2, 0, 2, -1], [0, -2, 0, 0]]
 	for skin in HERO_PALS:
-		var pal: Dictionary = HERO_PALS[skin]
+		var pal: Dictionary = HERO_PALS[skin].merged(BIKER_LEATHER)
 		var frames := {}
 		for hold in [false, true]:
 			var pre := "hold" if hold else ""
