@@ -844,8 +844,8 @@ func audit_fix_checks() -> void:
 	m.damage_boss(g, b, 1, p)
 	check("boss death clears projectiles", g.projectiles.is_empty() and not b.alive, "(projectiles=%d alive=%s)" % [g.projectiles.size(), str(b.alive)])
 
-	# The second boss throws twice in one attack, with time to react.
-	for level in [0, 1, 2, 9]:
+	# Bosses 1, 2 and 3 fire one, two and three shots respectively.
+	for level in range(10):
 		start(1, level)
 		g = m.game
 		p = g.players[0]
@@ -853,27 +853,33 @@ func audit_fix_checks() -> void:
 		g.boss_active = true
 		b.state = "throw"; b.state_t = 0.0
 		m.update_boss(g, m.DT)
-		var first_only: bool = g.projectiles.size() == 1
-		for j in 15:
+		var expected: int = level + 1 if level < 3 else 1
+		var correct_burst: bool = g.projectiles.size() == 1
+		for shot_count in range(2, expected + 1):
+			for j in 16:
+				m.update_boss(g, m.DT)
+			correct_burst = correct_burst and g.projectiles.size() == shot_count - 1 and b.state == "throw_followup"
 			m.update_boss(g, m.DT)
-		first_only = first_only and g.projectiles.size() == 1
-		for j in 3:
-			m.update_boss(g, m.DT)
-		var expected: int = 2 if level == 1 else 1
-		check("level %d throws %d projectile(s) per attack" % [level + 1, expected], first_only and g.projectiles.size() == expected and b.state == "idle")
-		if level == 1:
-			check("level 2 keeps attack recovery after the second shot", b.state_t > 0.75)
+			correct_burst = correct_burst and g.projectiles.size() == shot_count
+		check("level %d throws %d projectile(s) per attack" % [level + 1, expected], correct_burst and b.state == "idle" and b.state_t > 0.75)
+		if level in [1, 2]:
 			g.projectiles.clear()
 			b.state = "throw"; b.state_t = 0.0
 			m.update_boss(g, m.DT)
+			if level == 2:
+				for j in 17:
+					m.update_boss(g, m.DT)
 			m.damage_boss(g, b, 1, p)
 			for j in 20:
 				m.update_boss(g, m.DT)
-			check("hitting level 2 boss interrupts the pending second shot", g.projectiles.size() == 1 and b.state == "stunned")
+			check("hitting level %d boss interrupts the last shot" % (level + 1), g.projectiles.size() == expected - 1 and b.state == "stunned")
+			# Defeat during a fresh burst cancels pending and in-flight shots.
 			b.invuln = 0; b.hp = 1
+			b.state = "throw"; b.state_t = 0.0
+			m.update_boss(g, m.DT)
 			m.damage_boss(g, b, 1, p)
 			m.update_boss(g, m.DT)
-			check("level 2 boss defeat removes shots and opens the gate", not b.alive and g.projectiles.is_empty() and g.gate_open)
+			check("level %d boss defeat removes shots and unlocks the exit" % (level + 1), not b.alive and g.projectiles.is_empty() and g.exit != null and not g.exit["locked"] and (g.gate_tx < 0 or g.gate_open))
 
 	# Bug 5: respawn (pit fall) resets stale action/movement timers
 	start(1, 0)

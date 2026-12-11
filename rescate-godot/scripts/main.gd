@@ -11,7 +11,7 @@ const TILE := 16
 const GRAVITY := 1500.0
 const MAX_FALL := 620.0
 const DT := 1.0 / 60.0
-const LIZARD_BURST_GAP := 0.28
+const BOSS_BURST_GAP := 0.28
 const SAVE_PATH := "user://save.json"
 var save_path := SAVE_PATH   # tests point this at their own file so they never touch the player's save
 
@@ -115,6 +115,8 @@ class Boss extends Body:
 	var angry := false
 	var phases := 1
 	var phase := 1
+	var shots_per_burst := 1
+	var shots_left := 0
 	var crate_timer := 0.0
 	var home_x := 0.0
 	var home_y := 0.0
@@ -242,8 +244,8 @@ const MENU_BACK := [KEY_ESCAPE, KEY_X, KEY_BACKSPACE, "TouchBox", "Pad0Act", "Pa
 
 const BOSS_SPECS := [
 	{"name": "Topo Gruñón", "hp": 5, "phase": 1, "kind": "mole"},
-	{"name": "Dino del Callejón", "hp": 6, "phase": 1, "kind": "lizard"},
-	{"name": "Robot Saltarín", "hp": 6, "phase": 1, "kind": "robot"},
+	{"name": "Dino del Callejón", "hp": 6, "phase": 1, "kind": "lizard", "shots": 2},
+	{"name": "Robot Saltarín", "hp": 6, "phase": 1, "kind": "robot", "shots": 3},
 	{"name": "Cuervo Ladrón", "hp": 7, "phase": 1, "kind": "crow"},
 	{"name": "Rata de Tubería", "hp": 7, "phase": 1, "kind": "rat"},
 	{"name": "Búho Blindado", "hp": 8, "phase": 1, "kind": "owl"},
@@ -595,6 +597,7 @@ func enrich_level(g: Game) -> void:
 	var b := Boss.new(bxp, byp)
 	b.home_x = bxp; b.home_y = byp
 	b.name = spec["name"]; b.kind = spec["kind"]; b.hp = spec["hp"]; b.max_hp = spec["hp"]; b.phases = spec["phase"]
+	b.shots_per_burst = spec.get("shots", 1)
 	g.boss = b
 	for c in [[6, 9], [10, 9], [14, 9], [4, 7], [20, 9]]:
 		g.crates.append(Crate.new(bxp - c[0] * TILE, c[1] * TILE))
@@ -1418,9 +1421,11 @@ func update_boss(g: Game, dt: float) -> void:
 				boss.dir = d
 				g.projectiles.append({"x": boss.x + 10, "y": boss.y + 8, "vx": d * (200.0 if boss.angry else 160.0), "vy": -260.0, "w": 10, "h": 10, "dead": false})
 				synth.play("throw")
-				if boss.kind == "lizard" and boss.state == "throw":
-					# Keeping the second shot in the state machine lets a hit interrupt the burst.
-					boss.state = "throw_followup"; boss.state_t = LIZARD_BURST_GAP
+				if boss.state == "throw":
+					boss.shots_left = boss.shots_per_burst
+				boss.shots_left -= 1
+				if boss.shots_left > 0:
+					boss.state = "throw_followup"; boss.state_t = BOSS_BURST_GAP
 				else:
 					boss.state = "idle"; boss.state_t = 0.8
 		"stunned":
@@ -1445,6 +1450,7 @@ func update_boss(g: Game, dt: float) -> void:
 	if boss.fell_out or boss.y > lvl["height"] * TILE + 40:
 		boss.fell_out = false
 		boss.x = boss.home_x; boss.y = boss.home_y - 40; boss.vx = 0; boss.vy = 0
+		boss.shots_left = 0
 		boss.state = "idle"; boss.state_t = 0.8
 		spawn_burst(g, boss.x + 14, boss.y + 14, "#d8c8a0", 10)
 	for q in g.players:
@@ -1490,6 +1496,7 @@ func damage_boss(g: Game, boss: Boss, dmg: int, by = null) -> void:
 	boss.hp -= dmg
 	boss.invuln = 0.8
 	boss.state = "stunned"; boss.state_t = 0.35
+	boss.shots_left = 0
 	boss.vx = 80.0 if who.x < boss.x else -80.0
 	boss.vy = -120
 	g.shake = 0.3
