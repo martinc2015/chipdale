@@ -844,7 +844,7 @@ func audit_fix_checks() -> void:
 	m.damage_boss(g, b, 1, p)
 	check("boss death clears projectiles", g.projectiles.is_empty() and not b.alive, "(projectiles=%d alive=%s)" % [g.projectiles.size(), str(b.alive)])
 
-	# Bosses 1, 2 and 3 fire one, two and three shots respectively.
+	# Ordinary rocks are unchanged; the robot launches a simultaneous nut fan.
 	for level in range(10):
 		start(1, level)
 		g = m.game
@@ -856,8 +856,23 @@ func audit_fix_checks() -> void:
 			m.update_boss(g, m.DT)
 			check("level 4 never throws even if given a throw state", g.projectiles.is_empty() and b.state == "chase")
 			continue
+		if level == 2:
+			m.update_boss(g, m.DT)
+			var fan: Array = g.projectiles.duplicate()
+			check("Robot throws three steel nuts on the same step", fan.size() == 3 and fan.all(func(shot): return shot.get("sprite") == "steel_nut") and b.state == "idle")
+			var angles: Dictionary = {}
+			for shot in fan:
+				angles[shot["vy"] / absf(shot["vx"])] = true
+			check("Robot nuts fly in three distinct forward directions", angles.size() == 3 and fan.all(func(shot): return signf(shot["vx"]) == b.dir))
+			var rest: bool = b.state_t >= 1.3
+			for j in 25:
+				m.update_boss(g, m.DT)
+			check("Robot recovers instead of sending delayed shots", rest and b.state == "idle" and g.projectiles.size() == 3)
+			m.damage_boss(g, b, b.hp, p)
+			check("Robot defeat removes the whole fan and opens the exit", not b.alive and g.projectiles.is_empty() and g.exit != null and not g.exit["locked"])
+			continue
 		m.update_boss(g, m.DT)
-		var expected: int = level + 1 if level < 3 else 1
+		var expected: int = 2 if level == 1 else 1
 		var correct_burst: bool = g.projectiles.size() == 1
 		for shot_count in range(2, expected + 1):
 			for j in 16:
@@ -866,13 +881,10 @@ func audit_fix_checks() -> void:
 			m.update_boss(g, m.DT)
 			correct_burst = correct_burst and g.projectiles.size() == shot_count
 		check("level %d throws %d projectile(s) per attack" % [level + 1, expected], correct_burst and b.state == "idle" and b.state_t > 0.75)
-		if level in [1, 2]:
+		if level == 1:
 			g.projectiles.clear()
 			b.state = "throw"; b.state_t = 0.0
 			m.update_boss(g, m.DT)
-			if level == 2:
-				for j in 17:
-					m.update_boss(g, m.DT)
 			m.damage_boss(g, b, 1, p)
 			for j in 20:
 				m.update_boss(g, m.DT)

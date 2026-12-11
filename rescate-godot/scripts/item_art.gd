@@ -175,6 +175,28 @@ static func _clock() -> Image:
 	_put(g, [[4, 2], [4, 3], [4, 4], [5, 4], [6, 4]], "h")
 	return _img(9, 9, g, {"f": "#e8e8f0", "h": "#2a2a3a"})
 
+static func _steel_nut() -> Image:
+	var img := Art.new_img(10, 10)
+	const PIXELS := [
+		"..dddddd..",
+		".dllhhhsd.",
+		"dlhhhhsssd",
+		"dlhh..sssd",
+		"dlh....sdd",
+		"dss....sdd",
+		"dsss..ssdd",
+		"dssssssddd",
+		".dssddddd.",
+		"..dddddd..",
+	]
+	const PAL := {"d":"#343940", "s":"#929aa3", "h":"#ccd1d7", "l":"#f0f2f4"}
+	for y in 10:
+		for x in 10:
+			var ink: String = PIXELS[y][x]
+			if ink != ".":
+				Art.PX(img, x, y, PAL[ink])
+	return img
+
 static func _rock() -> Image:
 	var g := {}
 	Art._disc(g, 5.0, 5.0, 4.0, 3.8, "r")
@@ -187,6 +209,7 @@ static func _rock() -> Image:
 
 static func build(S: Dictionary) -> void:
 	S["rock"] = _rock()
+	S["steel_nut"] = _steel_nut()
 	S["nut"] = _acorn()
 	S["gem"] = _gem()
 	S["heart"] = _heart()

@@ -12,6 +12,8 @@ const GRAVITY := 1500.0
 const MAX_FALL := 620.0
 const DT := 1.0 / 60.0
 const BOSS_BURST_GAP := 0.28
+const ROBOT_NUT_FAN := [Vector2(166, -112), Vector2(148, -190), Vector2(130, -268)]
+const ROBOT_FAN_RECOVERY := 1.36
 const CROW_CHASE_SPEED := 106.0
 const CROW_CHASE_ANGRY_SPEED := 116.0
 const CROW_CHASE_REST := 0.48
@@ -248,7 +250,7 @@ const MENU_BACK := [KEY_ESCAPE, KEY_X, KEY_BACKSPACE, "TouchBox", "Pad0Act", "Pa
 const BOSS_SPECS := [
 	{"name": "Topo Gruñón", "hp": 5, "phase": 1, "kind": "mole"},
 	{"name": "Dino del Callejón", "hp": 6, "phase": 1, "kind": "lizard", "shots": 2},
-	{"name": "Robot Saltarín", "hp": 6, "phase": 1, "kind": "robot", "shots": 3},
+	{"name": "Robot Saltarín", "hp": 6, "phase": 1, "kind": "robot"},
 	{"name": "Cuervo Ladrón", "hp": 7, "phase": 1, "kind": "crow"},
 	{"name": "Rata de Tubería", "hp": 7, "phase": 1, "kind": "rat"},
 	{"name": "Búho Blindado", "hp": 8, "phase": 1, "kind": "owl"},
@@ -1438,15 +1440,20 @@ func update_boss(g: Game, dt: float) -> void:
 			if boss.state_t <= 0:
 				var d := -1 if dist < 0 else 1
 				boss.dir = d
-				g.projectiles.append({"x": boss.x + 10, "y": boss.y + 8, "vx": d * (200.0 if boss.angry else 160.0), "vy": -260.0, "w": 10, "h": 10, "dead": false})
-				synth.play("throw")
-				if boss.state == "throw":
-					boss.shots_left = boss.shots_per_burst
-				boss.shots_left -= 1
-				if boss.shots_left > 0:
-					boss.state = "throw_followup"; boss.state_t = BOSS_BURST_GAP
+				if boss.kind == "robot":
+					for lane in ROBOT_NUT_FAN:
+						g.projectiles.append({"x": boss.x + 9, "y": boss.y + 8, "vx": d * lane.x, "vy": lane.y, "w": 10, "h": 10, "dead": false, "sprite": "steel_nut"})
+					boss.state = "idle"; boss.state_t = ROBOT_FAN_RECOVERY
 				else:
-					boss.state = "idle"; boss.state_t = 0.8
+					g.projectiles.append({"x": boss.x + 10, "y": boss.y + 8, "vx": d * (200.0 if boss.angry else 160.0), "vy": -260.0, "w": 10, "h": 10, "dead": false})
+					if boss.state == "throw":
+						boss.shots_left = boss.shots_per_burst
+					boss.shots_left -= 1
+					if boss.shots_left > 0:
+						boss.state = "throw_followup"; boss.state_t = BOSS_BURST_GAP
+					else:
+						boss.state = "idle"; boss.state_t = 0.8
+				synth.play("throw")
 		"stunned":
 			boss.vx = 0
 			if boss.state_t <= 0:
@@ -1512,7 +1519,7 @@ func choose_boss_action(boss: Boss, p: Player) -> void:
 		boss.state = "jump"; boss.state_t = 1.4; boss.vy = -420; boss.vx = boss.dir * 90; boss.on_ground = false
 		synth.play("jump")
 	elif r < 0.85:
-		boss.state = "throw"; boss.state_t = 0.5
+		boss.state = "throw"; boss.state_t = 0.62 if boss.kind == "robot" else 0.5
 	else:
 		boss.state = "charge"; boss.state_t = 0.8
 
@@ -2223,7 +2230,7 @@ func render_game(g: Game) -> int:
 			var lift := 31 if (p.carrying != null and not p.hiding) else 17
 			text("P%d" % (p.idx + 1), p.x - ox + 8, p.y - oy - lift, "#f8d858" if p.idx == 0 else "#78d8f8", 1, 1)
 	for pr in g.projectiles:
-		blit(S["rock"], pr["x"], pr["y"])
+		blit(S[pr.get("sprite", "rock")], pr["x"], pr["y"])
 	for p in g.particles:
 		if p["life"] < 0.05:
 			continue
@@ -2420,6 +2427,11 @@ func draw_boss(b: Boss, time: float) -> void:
 		WR(dx + (-4 if b.dir < 0 else 4), round(b.y + 26), 2, 2, "#8a5a32")
 	# 40x40 sprite centred on the boss hitbox, feet on the ground
 	blit(S[key], round(b.x) - 6, round(b.y) - 9)
+	if b.kind == "robot" and b.state == "throw":
+		var sx: float = b.x + (29 if b.dir > 0 else -4)
+		var sy: float = b.y + 10
+		WR(sx, sy, 3, 3, "#edac43")
+		WR(sx + 1, sy + 1, 1, 1, "#fff3bb")
 
 func put_ui(img: Image, x: float, y: float) -> void:
 	fb.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(int(x), int(y)))
