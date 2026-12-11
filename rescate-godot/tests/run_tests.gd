@@ -903,6 +903,7 @@ func audit_fix_checks() -> void:
 	for j in 15:
 		m.update_boss(g, m.DT)
 	check("level 4 keeps chasing and reverses after the player passes", chase_ok and b.dir == -1 and b.vx < -25)
+	check("Nico can outrun the crow even while carrying a crate", m.CROW_CHASE_SPEED < p.speed * 0.9 and m.CROW_CHASE_ANGRY_SPEED < p.speed * 0.9)
 	# Choose every attack over a spread of positions and both health phases.
 	var always_chase := true
 	for hp in [7, 4]:
