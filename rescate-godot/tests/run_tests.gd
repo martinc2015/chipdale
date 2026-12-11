@@ -253,11 +253,12 @@ func run() -> void:
 	b2.x = a.x; b2.y = a.y - 30; b2.vy = 0; frames(30)
 	check("J2 can stand on J1", b2.on_ground and b2.y < a.y - 10)
 	shot("09-coop-stack")
-	b2.lives = 1; b2.invuln = 0; m.hurt_player(g, b2); frames(120)
+	b2.lives = 1; b2.attempts = 1; b2.invuln = 0; m.hurt_player(g, b2); frames(120)
 	check("J2 out, game continues", b2.out and m.state == "playing")
-	a.lives = 1; a.invuln = 0; m.hurt_player(g, a); frames(120)
+	a.lives = 1; a.attempts = 1; a.invuln = 0; m.hurt_player(g, a); frames(120)
 	check("both out -> game over", m.state == "gameover")
 	shot("10-gameover")
+	life_reserve_checks()
 	regressions()
 	story_checks()
 	player_count_checks()
@@ -271,6 +272,59 @@ func run() -> void:
 	print("\n".join(results))
 	print("RESULT: %d failed of %d" % [fails, results.size()])
 	quit(1 if fails > 0 else 0)
+
+func life_reserve_checks() -> void:
+	start(1)
+	var g = m.game
+	g.enemies.clear()
+	var p = g.players[0]
+	check("new run starts with five hearts and five attempts", p.lives == 5 and p.attempts == 5)
+	m.hurt_player(g, p)
+	check("nonfatal hit loses a heart, not an attempt", p.lives == 4 and p.attempts == 5 and not p.dead)
+	p.lives = 2
+	p.nuts = 49
+	g.items = [m.Item.new(p.x, p.y, "nut"), m.Item.new(p.x, p.y, "heart")]
+	m.update_items(g, 0.0)
+	check("heart and acorn rewards heal without granting attempts", p.lives == 4 and p.attempts == 5)
+	var elapsed_deaths := 0
+	var schedule_ok := true
+	for remaining in [4, 3, 2, 1, 0]:
+		p.lives = 1
+		p.invuln = 0
+		if remaining == 4:
+			p.fell_out = true
+			g.hit_stop = 0
+			m.tick()
+			check("fatal pit consumes one attempt", p.dead and p.lives == 0 and p.attempts == 4)
+		else:
+			m.hurt_player(g, p)
+		m.hurt_player(g, p)
+		schedule_ok = schedule_ok and p.dead and p.attempts == remaining
+		elapsed_deaths += 1
+		frames(90)
+		if remaining > 0:
+			schedule_ok = schedule_ok and not p.dead and not p.out and p.lives == 5 and p.invuln > 0 and m.state == "playing"
+		else:
+			schedule_ok = schedule_ok and p.out and p.attempts == 0 and m.state == "gameover"
+	check("exactly five deaths; first four respawn and fifth ends the game", schedule_ok and elapsed_deaths == 5)
+	frames(50)
+	tap(KEY_ENTER)
+	wait_playing()
+	g = m.game
+	p = g.players[0]
+	check("new attempt from game over resets both counters", p.attempts == 5 and p.lives == 5)
+	p.attempts = 3
+	p.lives = 2
+	m.on_level_complete()
+	wait_playing()
+	p = m.game.players[0]
+	check("level transition preserves health and attempt reserve", m.level_index == 1 and p.attempts == 3 and p.lives == 2)
+	m.toggle_pause()
+	tap(KEY_DOWN)
+	tap(KEY_ENTER)
+	wait_playing()
+	p = m.game.players[0]
+	check("pause restart can refill hearts but not the attempt reserve", m.level_index == 1 and p.attempts == 3 and p.lives == 5)
 
 # Bugs found by tests/fuzz.gd; each check keeps one of them fixed.
 func box_in_wall(lvl: Dictionary, r: Rect2) -> bool:
@@ -366,8 +420,10 @@ func regressions() -> void:
 	m.hurt_player(g, p)
 	check("no damage after level complete", p.lives == lv0)
 	p.lives = 0
+	p.dead = true
+	p.attempts = 3
 	m.start_level(m.level_index, true)
-	check("next level never starts with 0 lives", m.game.players[0].lives >= 1, "(%d)" % m.game.players[0].lives)
+	check("advance during a nonfinal death restores hearts without restoring attempts", m.game.players[0].lives == 5 and m.game.players[0].attempts == 3)
 
 	# web: key events may arrive with only the key code (physical code 0)
 	start(1, 0)

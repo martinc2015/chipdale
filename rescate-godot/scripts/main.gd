@@ -43,6 +43,7 @@ class Player extends Body:
 	var jump_vel := -425.0
 	var lives := 5
 	var max_lives := 5
+	var attempts := 5 # Full deaths remaining, independent of the hearts above.
 	var score := 0
 	var nuts := 0
 	var invuln := 0.0
@@ -821,10 +822,11 @@ func hurt_player(g: Game, p: Player, from_x = null) -> void:
 	spawn_burst(g, p.x + 8, p.y + 8, "#ff7b7b", 10)
 	g.hit_stop = max(g.hit_stop, 0.06)
 	if p.lives <= 0:
+		p.attempts = maxi(0, p.attempts - 1)
 		p.dead = true
 		p.dead_timer = 1.2
 		p.vy = -320.0
-		if g.players.all(func(q): return q == p or q.out or q.lives <= 0):
+		if p.attempts <= 0 and g.players.all(func(q): return q.out or q.attempts <= 0):
 			synth.stop_music()
 
 func drop_carried(g: Game, p: Player) -> void:
@@ -853,15 +855,16 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 		p.vy += GRAVITY * dt
 		p.y += p.vy * dt
 		if p.dead_timer <= 0:
-			if p.lives <= 0:
+			if p.attempts <= 0:
 				p.out = true
 				p.dead = false
 				if g.players.all(func(q): return q.out):
 					show_game_over()
 				else:
-					show_msg("Jugador %d fuera. ¡Vuelve en el próximo nivel!" % (p.idx + 1))
+					show_msg("Jugador %d fuera." % (p.idx + 1))
 			else:
 				p.dead = false
+				p.lives = p.max_lives
 				p.hit_hazard = false
 				p.fell_out = false
 				drop_carried(g, p)
@@ -1669,17 +1672,26 @@ func complete_level(g: Game) -> void:
 	show_msg("¡Nivel completado!")
 
 # ------------------------------------------------------------------ flow
-func start_level(index: int, keep_stats := false) -> void:
+func start_level(index: int, keep_stats := false, keep_attempts := false) -> void:
 	var prev: Array = game.players if game != null else []
 	level_index = index
 	game = load_level(index)
-	if keep_stats:
+	if keep_stats or keep_attempts:
 		for p in game.players:
 			if p.idx < prev.size():
 				var old: Player = prev[p.idx]
-				p.lives = 2 if old.out or old.lives <= 0 else old.lives
-				p.score = old.score
-				p.nuts = old.nuts
+				p.attempts = old.attempts
+				p.out = old.out or p.attempts <= 0
+				if p.out:
+					p.lives = 0
+				if keep_stats:
+					if not p.out and not old.dead and old.lives > 0:
+						p.lives = old.lives
+					p.score = old.score
+					p.nuts = old.nuts
+	if game.players.all(func(p): return p.out):
+		show_game_over()
+		return
 	state = "intro"
 	intro_t = 2.6
 	synth.stop_music()
@@ -1798,7 +1810,7 @@ func update_pause_menu() -> void:
 		synth.play("select")
 		match menu_sel:
 			0: toggle_pause()
-			1: start_level(level_index, false)
+			1: start_level(level_index, false, true)
 			2: go_menu()
 
 func update_end_menu() -> void:
@@ -2322,7 +2334,8 @@ func put_ui(img: Image, x: float, y: float) -> void:
 func draw_hud(g: Game) -> int:
 	var x := 3
 	for p in g.players:
-		var w: int = 22 + (34 if p.out else p.max_lives * 9) + 3
+		var reserve := "X%d" % p.attempts if phone_view_active and g.players.size() > 1 else "VIDAS %d" % p.attempts
+		var w: int = 22 + (34 if p.out else p.max_lives * 9 + PixelFont.width(reserve) + 4) + 3
 		put_ui(FX.panel(w, 17), x, 3)
 		var face: Image = S.get("ui_face_" + p.skin, null)
 		if face != null:
@@ -2335,6 +2348,7 @@ func draw_hud(g: Game) -> int:
 				if i < p.lives:
 					icon = S["ui_heart"] if p.idx == 0 else S["ui_heart2"]
 				put_ui(icon, x + 21 + i * 9, 7)
+			text(reserve, x + 23 + p.max_lives * 9, 8, "#f8d858")
 		x += w + 3
 	var nuts := 0
 	for p in g.players:
@@ -2342,17 +2356,24 @@ func draw_hud(g: Game) -> int:
 	var cnt := "%d" % nuts
 	var sc := "%06d" % total_score()
 	var w2 := 16 + PixelFont.width(cnt) + 8 + PixelFont.width(sc) + 5
-	put_ui(FX.panel(w2, 17), x, 3)
-	put_ui(S["nut"], x + 3, 5)
-	text(cnt, x + 16, 8, "#f8d8a8")
-	text(sc, x + w2 - 5, 8, "#f8d858", 1, 2)
+	var players_right := x
+	var score_y := 22 if phone_view_active and x + w2 > frame_width - 3 else 3
+	if score_y == 22:
+		x = 3
+	put_ui(FX.panel(w2, 17), x, score_y)
+	put_ui(S["nut"], x + 3, score_y + 2)
+	text(cnt, x + 16, score_y + 5, "#f8d8a8")
+	text(sc, x + w2 - 5, score_y + 5, "#f8d858", 1, 2)
 	var chap := Story.roman(g.index)
 	var name: String = SHORT_NAMES[g.index].to_upper()
 	var secs := int(g.time)
 	var tm := "%d:%02d" % [secs / 60, secs % 60]
 	var w3 := 5 + PixelFont.width(chap) + 6 + PixelFont.width(name) + 8 + 10 + PixelFont.width(tm) + 5
 	var x3 := frame_width - 3 - w3
-	var y3 := 22 if phone_view_active and x + w2 + 3 > x3 else 3
+	var first_row_right := x + w2 + 3 if score_y == 3 else players_right
+	var y3 := 22 if phone_view_active and first_row_right > x3 else 3
+	if y3 == score_y and y3 > 3 and x + w2 + 3 > x3:
+		y3 += 19
 	put_ui(FX.panel(w3, 17), x3, y3)
 	text(chap, x3 + 5, y3 + 5, "#f8d858")
 	var nx := x3 + 5 + PixelFont.width(chap) + 6
@@ -2360,7 +2381,7 @@ func draw_hud(g: Game) -> int:
 	var cx := nx + PixelFont.width(name) + 8
 	put_ui(S["ui_clock"], cx, y3 + 4)
 	text(tm, cx + 10, y3 + 5, "#b8c8e0")
-	return y3 + 21
+	return maxi(score_y, y3) + 21
 
 var boss_trail := 1.0
 
