@@ -1,6 +1,8 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from stamp_version import format_version, stamp_html
+from stamp_version import fingerprint_pack, format_version, select_pack, stamp_html
 
 
 class VersionTests(unittest.TestCase):
@@ -29,6 +31,29 @@ class VersionTests(unittest.TestCase):
     def test_missing_engine_script_fails(self):
         with self.assertRaises(ValueError):
             stamp_html("<html></html>", "1.000", "2026-12-11T12:00:00-03:00")
+
+    def test_game_pack_gets_a_name_derived_from_its_bytes(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            legacy = root / "index.pck"
+            legacy.write_bytes(b"menu nuevo")
+            first = fingerprint_pack(root)
+            self.assertRegex(first, r"^index-[a-f0-9]{16}\.pck$")
+            self.assertEqual((root / first).read_bytes(), legacy.read_bytes())
+            self.assertEqual(fingerprint_pack(root), first)
+            legacy.write_bytes(b"otro juego")
+            self.assertNotEqual(fingerprint_pack(root), first)
+
+    def test_loader_uses_fingerprinted_pack_from_same_release(self):
+        src = 'const GODOT_CONFIG = {"executable":"index","fileSizes":{"index.pck":123,"index.wasm":456}};'
+        filename = "index-1234567890abcdef.pck"
+        out = select_pack(src, filename)
+        self.assertIn(f'"mainPack":"{filename}"', out)
+        self.assertIn(f'"{filename}":123', out)
+        self.assertIn('"executable":"index"', out)
+        self.assertNotIn('"index.pck"', out)
+        with self.assertRaises(ValueError):
+            select_pack(src, '../index.pck')
 
 
 if __name__ == "__main__":

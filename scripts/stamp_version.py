@@ -2,6 +2,7 @@
 """Copy the public Godot export and stamp its published build information."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -97,6 +98,28 @@ def stamp_html(html: str, version: str, built_at: str, author: str = "") -> str:
     return html.replace(ENGINE_SCRIPT, build_script + ENGINE_SCRIPT, 1)
 
 
+def fingerprint_pack(output: Path) -> str:
+    pack = output / "index.pck"
+    digest = hashlib.sha256(pack.read_bytes()).hexdigest()[:16]
+    name = f"index-{digest}.pck"
+    # Keep the stable filename available for an older cached HTML or local export.
+    shutil.copy2(pack, output / name)
+    return name
+
+
+def select_pack(html: str, filename: str) -> str:
+    if not re.fullmatch(r"index-[a-f0-9]{16}\.pck", filename):
+        raise ValueError("Nombre de paquete no válido")
+    config = "const GODOT_CONFIG = {"
+    key = '"index.pck":'
+    if html.count(config) != 1 or html.count(key) != 1:
+        raise ValueError("No se encontró la configuración esperada del juego")
+    encoded = json.dumps(filename)
+    return html.replace(config, config + '"mainPack":' + encoded + ",", 1).replace(
+        key, encoded + ":", 1
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
@@ -116,8 +139,10 @@ def main() -> None:
         shutil.copy2(ROOT / filename, output / filename)
 
     html_path = output / "index.html"
+    game_pack = fingerprint_pack(output)
+    html = select_pack(html_path.read_text(encoding="utf-8"), game_pack)
     html_path.write_text(
-        stamp_html(html_path.read_text(encoding="utf-8"), version, built_at, author_login()),
+        stamp_html(html, version, built_at, author_login()),
         encoding="utf-8",
     )
     print(f"Chip 'n Dale {version} — {built_at}")
