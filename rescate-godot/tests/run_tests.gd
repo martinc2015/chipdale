@@ -259,6 +259,7 @@ func run() -> void:
 	check("both out -> game over", m.state == "gameover")
 	shot("10-gameover")
 	life_reserve_checks()
+	web_progress_checks()
 	regressions()
 	story_checks()
 	player_count_checks()
@@ -342,6 +343,30 @@ func life_reserve_checks() -> void:
 	wait_playing()
 	p = m.game.players[0]
 	check("pause restart can refill hearts but not the attempt reserve", m.level_index == 1 and p.attempts == 3 and p.lives == 5)
+
+func web_progress_checks() -> void:
+	var old_unlocked: int = m.unlocked
+	m.unlocked = 1
+	for raw in ["", "invalid", "999", "1", "2.5", null]:
+		m.apply_web_progress_value(raw)
+	check("missing or invalid browser progress does not unlock new levels", m.unlocked == 1)
+	m.go_menu()
+	m.menu_sel = 1
+	m.menu_activate()
+	check("fresh selector starts on level 1", m.state == "levelselect" and m.menu_sel == 0)
+	m.apply_web_progress_value("2")
+	m.go_menu()
+	m.menu_sel = 1
+	m.menu_activate()
+	check("selector opens with stored level 2 highlighted", m.unlocked == 2 and m.state == "levelselect" and m.menu_sel == 1)
+	tap(KEY_LEFT)
+	tap(KEY_ENTER)
+	check("earlier levels remain playable and do not reset progress", m.level_index == 0 and m.unlocked == 2 and m.state == "intro")
+	m.apply_web_progress_value("5")
+	m.apply_web_progress_value("2")
+	check("browser progress keeps the highest available level", m.unlocked == 5)
+	m.unlocked = old_unlocked
+	m.go_menu()
 
 # Bugs found by tests/fuzz.gd; each check keeps one of them fixed.
 func box_in_wall(lvl: Dictionary, r: Rect2) -> bool:

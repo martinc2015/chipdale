@@ -179,6 +179,7 @@ var state := "menu"   # menu, levelselect, intro, playing, paused, gameover, vic
 var game: Game = null
 var level_index := 0
 var unlocked := 1
+const WEB_PROGRESS_KEY := "chipdale.highestUnlockedLevel.v1"
 var num_players := 1
 var menu_sel := 0
 var intro_t := 0.0
@@ -284,6 +285,8 @@ func _ready() -> void:
 	synth.use_baked_music = web_touch_enabled
 	add_child(synth)
 	load_save()
+	load_web_progress()
+	save_web_progress(unlocked) # Migrate valid progress from the existing web save.
 	synth.play_music("menu")
 	if browser != null:
 		web_touch_callback = JavaScriptBridge.create_callback(_on_web_touch)
@@ -1705,6 +1708,7 @@ func start_level(index: int, keep_stats := false, keep_attempts := false) -> voi
 func on_level_complete() -> void:
 	unlocked = min(GameData.LEVELS.size(), max(unlocked, level_index + 2))
 	write_save()
+	save_web_progress(unlocked)
 	if level_index >= GameData.LEVELS.size() - 1:
 		var to_victory := func():
 			state = "victory"
@@ -1784,7 +1788,7 @@ func menu_activate() -> void:
 			start_story(Story.INTRO, func(): start_level(0, false))
 		1:
 			state = "levelselect"
-			menu_sel = 0
+			menu_sel = maxi(0, unlocked - 1)
 		2: toggle_mute()
 		3: quit_game()
 
@@ -1933,6 +1937,41 @@ func load_save() -> void:
 	if d is Dictionary:
 		unlocked = clampi(int(d.get("unlocked", 1)), 1, GameData.LEVELS.size())
 		synth.set_muted(bool(d.get("muted", false)))
+
+func load_web_progress() -> void:
+	if not OS.has_feature("web"):
+		return
+	var script := """(() => {
+		try { return window.localStorage.getItem('%s') || ''; }
+		catch (error) { return ''; }
+	})()""" % WEB_PROGRESS_KEY
+	apply_web_progress_value(JavaScriptBridge.eval(script, true))
+
+func apply_web_progress_value(raw) -> void:
+	if not (raw is String) or not raw.is_valid_int():
+		return
+	var stored_level := int(raw)
+	if stored_level >= 2 and stored_level <= GameData.LEVELS.size():
+		unlocked = maxi(unlocked, stored_level)
+
+func save_web_progress(highest_level: int) -> void:
+	var level_count := GameData.LEVELS.size()
+	if not OS.has_feature("web") or highest_level < 2 or highest_level > level_count:
+		return
+	# Keep the highest value even if another open tab unlocks a later level.
+	var script := """(() => {
+		try {
+			const storage = window.localStorage;
+			const key = '%s';
+			const next = %d;
+			const raw = storage.getItem(key);
+			const saved = /^[0-9]+$/.test(raw || '') ? Number(raw) : 1;
+			if (!Number.isInteger(saved) || saved < 2 || saved > %d || next > saved) {
+				storage.setItem(key, String(next));
+			}
+		} catch (error) { /* The native save still works if available. */ }
+	})();""" % [WEB_PROGRESS_KEY, highest_level, level_count]
+	JavaScriptBridge.eval(script, true)
 
 func write_save() -> void:
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
