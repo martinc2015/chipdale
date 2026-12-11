@@ -7,7 +7,7 @@ class_name TileArt
 const OUT := Color("#1c1424")
 const TILE := 16
 # deeper cells fade toward a hue-shifted shadow, not plain black
-const SHADE := {"forest": "#2a1a2e", "city": "#1e1432", "factory": "#181c2a", "mountain": "#3a4468", "fortress": "#12081a", "volcano": "#231922"}
+const SHADE := {"forest": "#2a1a2e", "city": "#1e1432", "factory": "#181c2a", "mountain": "#3a4468", "fortress": "#12081a", "volcano": "#231922", "clocktower": "#182735", "lab": "#211732"}
 const DEPTH := [0.0, 0.16, 0.3, 0.42]
 
 static var _cache := {}
@@ -228,6 +228,12 @@ static func decos(th: String) -> Array:
 			_put(lf, [[3, 7], [4, 7], [5, 6], [4, 8]], "y")
 			_put(lf, [[2, 8], [6, 6], [3, 8], [5, 7]], "Y")
 			out.append(_spr(10, 10, lf, {"y": "#f0a040", "Y": "#b86020"}))
+		"clocktower":
+			var cog := {}
+			Art._disc(cog, 4.5, 6.0, 3.1, 2.9, "b", "B")
+			_put(cog, [[4, 2], [1, 5], [7, 4], [5, 8]], "b")
+			_put(cog, [[4, 6], [5, 6]], "d")
+			out.append(_spr(10, 10, cog, {"b": "#be8e57", "B": "#644947", "d": "#333c44"}))
 		"factory":
 			var bolt := {}
 			Art._disc(bolt, 4.5, 7.0, 3.0, 2.0, "m", "M")
@@ -408,7 +414,9 @@ static func build_level(lvl: Dictionary, T: Dictionary, S: Dictionary) -> Dictio
 						if tx == w - 1:
 							rr = false
 						col.append([plat(T, th, l, rr), x, y - 4, false])
-					"S": col.append([S["lava"] if th == "volcano" else S["spike"], x, y, false])
+					"S":
+						var hazard := "lava" if th == "volcano" else ("lab_arc" if th == "lab" else "spike")
+						col.append([S[hazard], x, y, false])
 					"&": ov.append([special("&"), x - 3, y - 2])
 					"*": ov.append([special("*"), x + 3, y - 2])
 					"^": ov.append([special("^"), x, y + 6])

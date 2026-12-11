@@ -15,9 +15,15 @@ const BOSS_BURST_GAP := 0.28
 const ROBOT_NUT_FAN := [Vector2(166, -112), Vector2(148, -190), Vector2(130, -268)]
 const ROBOT_NUT_RANGE_SCALE := 1.25
 const ROBOT_FAN_RECOVERY := 1.36
+const YETI_SNOW_FAN := [Vector2(82, -226), Vector2(124, -247), Vector2(165, -269), Vector2(208, -291)]
+const YETI_SNOW_WINDUP := 0.78
+const YETI_SNOW_RECOVERY := 1.15
 const CROW_CHASE_SPEED := 92.0
 const CROW_CHASE_ANGRY_SPEED := 102.0
 const CROW_CHASE_REST := 0.48
+const EXIT_SEQUENCE := 1.5
+const EXIT_OPEN_TIME := 0.36
+const EXIT_ENTER_END := 1.12
 const SAVE_PATH := "user://save.json"
 var save_path := SAVE_PATH   # tests point this at their own file so they never touch the player's save
 
@@ -163,6 +169,8 @@ class Game:
 	var time := 0.0
 	var completed := false
 	var complete_timer := 0.0
+	var exiting_player: Player = null
+	var exit_from := Vector2.ZERO
 	var boss = null
 	var boss_active := false
 	var exit = null
@@ -255,16 +263,27 @@ const BOSS_SPECS := [
 	{"name": "Robot Saltarín", "hp": 6, "phase": 1, "kind": "robot"},
 	{"name": "Cuervo Ladrón", "hp": 7, "phase": 1, "kind": "crow"},
 	{"name": "Rata de Tubería", "hp": 7, "phase": 1, "kind": "rat"},
-	{"name": "Guardián de la Caldera", "hp": 8, "phase": 1, "kind": "owl"},
+	{"name": "Guardián de la Caldera", "hp": 8, "phase": 1, "kind": "caldera"},
 	{"name": "Yeti de Nieve", "hp": 8, "phase": 1, "kind": "yeti"},
 	{"name": "Autómata Guardián", "hp": 9, "phase": 1, "kind": "clock"},
-	{"name": "Científico Loco", "hp": 9, "phase": 1, "kind": "mad"},
-	{"name": "Barón Mapache", "hp": 12, "phase": 3, "kind": "baron"},
+	{"name": "Científico Loco", "hp": 11, "phase": 1, "kind": "mad"},
+	{"name": "Barón Mapache", "hp": 12, "phase": 2, "kind": "baron"},
 ]
+const BARON_CRIMSON_HP := 14
+const BARON_CRIMSON_WINDUP := 0.65
 const VOLCANO_FIRE_FAN := [
 	Vector2(-210, -245), Vector2(-115, -330), Vector2(0, -385),
 	Vector2(115, -330), Vector2(210, -245),
 ]
+const VOLCANO_ATTACK_RATE := 1.3
+const VOLCANO_FIRE_WINDUP := 0.90 / VOLCANO_ATTACK_RATE
+const VOLCANO_FIRE_RECOVERY := 1.35 / VOLCANO_ATTACK_RATE
+const LAB_ORB_FAN := [
+	Vector2(-245, -168), Vector2(-145, -285), Vector2(-55, -345),
+	Vector2(55, -345), Vector2(145, -285), Vector2(245, -168),
+]
+const LAB_ORB_WINDUP := 0.44
+const LAB_ORB_RECOVERY := 0.68
 const SHORT_NAMES := ["Jardín", "Callejón", "Taller", "Azoteas", "Alcantarilla", "Vulcano", "Montaña", "Torre", "Laboratorio", "Fortaleza"]
 
 func _ready() -> void:
@@ -593,7 +612,7 @@ func enrich_level(g: Game) -> void:
 	for p in plats:
 		g.platforms.append(make_platform(p[0] * TILE, p[1] * TILE, p[2], p[3], p[4]))
 
-	# a boss on every level (the last one has three phases)
+	# a boss on every level (the last one transforms once)
 	var spec: Dictionary = BOSS_SPECS[min(g.index, BOSS_SPECS.size() - 1)]
 	var bxp: float = (lvl["width"] - 22) * TILE
 	# stand on the highest ground under any of the columns the boss covers
@@ -657,7 +676,7 @@ func ground_row(lvl: Dictionary, tx: int) -> int:
 # Optional upper route: a spring launches you to a long high path with nuts and a gem.
 func add_high_routes(g: Game) -> void:
 	var lvl: Dictionary = g.level
-	if lvl["theme"] == "volcano":
+	if lvl["theme"] in ["volcano", "clocktower"]:
 		return
 	for f in [0.27, 0.57]:
 		var x0 := int(lvl["width"] * f)
@@ -808,6 +827,15 @@ func show_msg(t: String) -> void:
 
 # ------------------------------------------------------------------ update
 func update_game(g: Game, dt: float) -> void:
+	if g.completed:
+		g.time += dt
+		g.shake = maxf(0, g.shake - dt * 10)
+		g.complete_timer = maxf(0.0, g.complete_timer - dt)
+		update_particles(g, dt)
+		update_camera(g, dt)
+		if g.complete_timer <= 0.0:
+			on_level_complete()
+		return
 	if g.hit_stop > 0:
 		g.hit_stop -= dt
 		return
@@ -824,6 +852,10 @@ func update_game(g: Game, dt: float) -> void:
 		update_player(g, p, read_input(ctrl), dt)
 		if game != g or state != "playing":
 			return
+		if g.completed:
+			# A reward already underfoot on the activation tick can still be picked up.
+			update_items(g, dt)
+			return
 	limit_spread(g)
 	update_crates(g, dt)
 	update_enemies(g, dt)
@@ -832,10 +864,6 @@ func update_game(g: Game, dt: float) -> void:
 	update_items(g, dt)
 	update_particles(g, dt)
 	update_camera(g, dt)
-	if g.completed:
-		g.complete_timer -= dt
-		if g.complete_timer <= 0:
-			on_level_complete()
 
 func approach(v: float, target: float, amount: float) -> float:
 	return min(target, v + amount) if v < target else max(target, v - amount)
@@ -1057,7 +1085,7 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 			if ex["locked"] and g.boss != null and g.boss.alive:
 				show_msg("¡Derrota al jefe primero!")
 			else:
-				complete_level(g)
+				complete_level(g, p)
 	p.anim_t += dt
 
 func limit_spread(g: Game) -> void:
@@ -1451,11 +1479,19 @@ func update_boss(g: Game, dt: float) -> void:
 				if g.index == 5:
 					for arc in VOLCANO_FIRE_FAN:
 						g.projectiles.append({"x": boss.x + 10, "y": boss.y + 7, "vx": arc.x, "vy": arc.y, "w": 10, "h": 10, "dead": false, "sprite": "fireball"})
-					boss.state = "idle"; boss.state_t = 1.35
+					boss.state = "idle"; boss.state_t = VOLCANO_FIRE_RECOVERY
+				elif boss.kind == "yeti":
+					for lane in YETI_SNOW_FAN:
+						g.projectiles.append({"x": boss.x + 9, "y": boss.y + 8, "vx": d * lane.x, "vy": lane.y, "w": 10, "h": 10, "dead": false, "sprite": "snowball"})
+					boss.state = "idle"; boss.state_t = YETI_SNOW_RECOVERY
 				elif boss.kind == "robot":
 					for lane in ROBOT_NUT_FAN:
 						g.projectiles.append({"x": boss.x + 9, "y": boss.y + 8, "vx": d * lane.x * ROBOT_NUT_RANGE_SCALE, "vy": lane.y, "w": 10, "h": 10, "dead": false, "sprite": "steel_nut"})
 					boss.state = "idle"; boss.state_t = ROBOT_FAN_RECOVERY
+				elif boss.kind == "mad":
+					for arc in LAB_ORB_FAN:
+						g.projectiles.append({"x": boss.x + 10, "y": boss.y + 6, "vx": arc.x, "vy": arc.y, "w": 10, "h": 10, "dead": false, "sprite": "lab_orb"})
+					boss.state = "idle"; boss.state_t = LAB_ORB_RECOVERY
 				else:
 					g.projectiles.append({"x": boss.x + 10, "y": boss.y + 8, "vx": d * (200.0 if boss.angry else 160.0), "vy": -260.0, "w": 10, "h": 10, "dead": false})
 					if boss.state == "throw":
@@ -1525,13 +1561,24 @@ func choose_boss_action(boss: Boss, p: Player) -> void:
 		boss.state = "chase"; boss.state_t = 1.95 if boss.angry else 1.65
 		return
 	var r := randf()
+	if boss.kind == "mad":
+		if r < 0.60:
+			boss.state = "throw"; boss.state_t = LAB_ORB_WINDUP
+			return
+		r = (r - 0.60) / 0.40
 	if abs(dist) > 120 and r < 0.35:
 		boss.state = "charge"; boss.state_t = 1.2 if boss.angry else 0.9
 	elif r < 0.55:
 		boss.state = "jump"; boss.state_t = 1.4; boss.vy = -420; boss.vx = boss.dir * 90; boss.on_ground = false
 		synth.play("jump")
-	elif r < 0.85:
-		boss.state = "throw"; boss.state_t = 0.9 if boss.kind == "owl" else (0.62 if boss.kind == "robot" else 0.5)
+	elif r < 0.85 and boss.kind != "mad":
+		boss.state = "throw"
+		match boss.kind:
+			"yeti": boss.state_t = YETI_SNOW_WINDUP
+			"caldera": boss.state_t = VOLCANO_FIRE_WINDUP
+			"robot": boss.state_t = 0.62
+			"baron": boss.state_t = BARON_CRIMSON_WINDUP if boss.phase == 2 else 0.5
+			_: boss.state_t = 0.5
 	else:
 		boss.state = "charge"; boss.state_t = 0.8
 
@@ -1552,13 +1599,15 @@ func damage_boss(g: Game, boss: Boss, dmg: int, by = null) -> void:
 	if boss.hp <= 0:
 		if boss.phase < boss.phases:
 			boss.phase += 1
-			boss.max_hp = 10 + boss.phase * 2
+			boss.max_hp = BARON_CRIMSON_HP if boss.kind == "baron" else 10 + boss.phase * 2
+			if boss.kind == "baron":
+				boss.shots_per_burst = 2
 			boss.hp = boss.max_hp
 			boss.invuln = 1.2; boss.angry = true
 			boss.state = "jump"; boss.state_t = 1.2; boss.vy = -420
-			show_msg("¡%s entra en fase %d!" % [boss.name, boss.phase])
+			show_msg("¡El Barón desata su furia carmesí!" if boss.kind == "baron" else "¡%s entra en fase %d!" % [boss.name, boss.phase])
 			synth.play("power")
-			spawn_burst(g, boss.x + 16, boss.y + 16, "#ffd966", 20)
+			spawn_burst(g, boss.x + 16, boss.y + 16, "#f84434" if boss.kind == "baron" else "#ffd966", 20)
 			g.crates.append(Crate.new(boss.x - 60, boss.y - 40))
 			g.crates.append(Crate.new(boss.x - 90, boss.y - 40))
 			return
@@ -1626,10 +1675,11 @@ func update_projectiles(g: Game, dt: float) -> void:
 		pr["x"] += pr["vx"] * dt
 		pr["y"] += pr["vy"] * dt
 		var b := Rect2(pr["x"], pr["y"], pr["w"], pr["h"])
+		var dust: String = {"snowball": "#e6f8ff", "lab_orb": "#81ed7f"}.get(pr.get("sprite", ""), "#c8b090")
 		for t in tiles_overlapping(lvl, b):
 			if is_solid(t[2]):
 				pr["dead"] = true
-				spawn_burst(g, pr["x"] + 5, pr["y"] + 5, "#c8b090", 5)
+				spawn_burst(g, pr["x"] + 5, pr["y"] + 5, dust, 5)
 				break
 		if pr["y"] > lvl["height"] * TILE + 50:
 			pr["dead"] = true
@@ -1638,7 +1688,7 @@ func update_projectiles(g: Game, dt: float) -> void:
 				continue
 			if p.hiding:
 				pr["dead"] = true
-				spawn_burst(g, pr["x"] + 5, pr["y"] + 5, "#c8b090", 5)
+				spawn_burst(g, pr["x"] + 5, pr["y"] + 5, dust, 5)
 				synth.play("bump")
 			elif p.invuln <= 0:
 				hurt_player(g, p, pr["x"])
@@ -1683,7 +1733,7 @@ func update_items(g: Game, dt: float) -> void:
 				spawn_sparkle(g, it.x + 6, it.y + 6, "#ffe890", 5)
 				if p.nuts % 50 == 0 and p.lives < p.max_lives:
 					p.lives += 1
-					float_text(g, it.x, it.y - 14, "+1 VIDA", "#ff8aa0")
+					float_text(g, it.x, it.y - 14, "+1 ENERGÍA", "#ff8aa0")
 			elif it.type in ["gem", "life_gem"]:
 				p.score += 250; p.nuts += 5
 				synth.play("power")
@@ -1702,7 +1752,7 @@ func update_items(g: Game, dt: float) -> void:
 				p.score += 100
 				if p.lives < p.max_lives:
 					p.lives += 1
-					float_text(g, it.x, it.y - 4, "+1 VIDA", "#ff8aa0")
+					float_text(g, it.x, it.y - 4, "+1 ENERGÍA", "#ff8aa0")
 				else:
 					float_text(g, it.x, it.y - 4, "+100", "#ff8aa0")
 				synth.play("power")
@@ -1767,11 +1817,15 @@ func phone_camera_bottom(lvl: Dictionary) -> float:
 	var padding := PHONE_GROUND_PADDING if frame_height > frame_width else 0
 	return lvl["height"] * TILE - frame_height + padding
 
-func complete_level(g: Game) -> void:
+func complete_level(g: Game, entrant: Player) -> void:
 	if g.completed:
 		return
 	g.completed = true
-	g.complete_timer = 1.5
+	g.complete_timer = EXIT_SEQUENCE
+	g.exiting_player = entrant
+	g.exit_from = Vector2(entrant.x + 8.0, entrant.y + 16.0)
+	if entrant.carrying != null:
+		drop_carried(g, entrant)
 	for p in g.players:
 		if not p.out:
 			p.score += 500
@@ -2221,7 +2275,8 @@ func render_game(g: Game) -> int:
 		var near_exit: bool = live_players(g).any(func(p): return abs((p.x + p.w / 2.0) - (ex["x"] + 12)) < 28 and abs((p.y + p.h / 2.0) - (ex["y"] + 16)) < 40)
 		if not ex["locked"]:
 			blit_c(Backdrop.glow(26 + int(g.time * 4) % 3, "#7af0ff", 0.34), ex["x"] + 12, ex["y"] + 16)
-		blit(S["door"], ex["x"], ex["y"])
+		var gap := exit_gap(g)
+		blit(S["door"] if gap == 0 else S["door_%d" % gap], ex["x"], ex["y"])
 		if ex["locked"]:
 			for yy in range(0, 32, 2):
 				WR(ex["x"], ex["y"] + yy, 24, 1, "#2a1c2c")
@@ -2231,7 +2286,7 @@ func render_game(g: Game) -> int:
 				var a := g.time * 2.2 + k * TAU / 4.0
 				WR(ex["x"] + 12 + cos(a) * 17, ex["y"] + 16 + sin(a) * 21, 1, 1, "#e0fcff")
 				WR(ex["x"] + 12 + cos(a - 0.3) * 17, ex["y"] + 16 + sin(a - 0.3) * 21, 1, 1, "#7af0ff")
-			if near_exit:
+			if near_exit and not g.completed:
 				# keep the hint fully on screen: the door sits close to the right edge
 				var tip := "ENTRA A LA PUERTA CON SALTO"
 				var tw := PixelFont.width(tip)
@@ -2261,11 +2316,13 @@ func render_game(g: Game) -> int:
 	if g.boss != null and g.boss.alive:
 		draw_boss(g.boss, g.time)
 	for p in g.players:
-		if not p.out:
+		if not p.out and p != g.exiting_player:
 			draw_player(p, g.time)
+	if g.exiting_player != null:
+		draw_exit_entrant(g)
 	if g.players.size() > 1:
 		for p in g.players:
-			if p.out or p.dead:
+			if p.out or p.dead or p == g.exiting_player:
 				continue
 			var lift := 31 if (p.carrying != null and not p.hiding) else 17
 			text("P%d" % (p.idx + 1), p.x - ox + 8, p.y - oy - lift, "#f8d858" if p.idx == 0 else "#78d8f8", 1, 1)
@@ -2398,8 +2455,35 @@ func draw_shadows(g: Game, cam_x: float) -> void:
 	if g.boss != null and g.boss.alive:
 		draw_shadow(g, g.boss.x + 14, g.boss.y + 30, 30)
 	for p in g.players:
-		if not p.out and not p.dead:
+		if not p.out and not p.dead and p != g.exiting_player:
 			draw_shadow(g, p.x + 8, p.y + 16, 12)
+
+func exit_gap(g: Game) -> int:
+	if not g.completed:
+		return 0
+	var elapsed := EXIT_SEQUENCE - g.complete_timer
+	var open := minf(elapsed / EXIT_OPEN_TIME, (EXIT_SEQUENCE - elapsed) / (EXIT_SEQUENCE - EXIT_ENTER_END))
+	return clampi(roundi(open * 15.0), 0, 15)
+
+func draw_exit_entrant(g: Game) -> void:
+	var elapsed := EXIT_SEQUENCE - g.complete_timer
+	if elapsed >= EXIT_ENTER_END:
+		return
+	var p := g.exiting_player
+	var ex: Dictionary = g.exit
+	var threshold := Vector2(ex["x"] + 13, ex["y"] + ex["h"])
+	var walk := clampf((elapsed - EXIT_OPEN_TIME) / (EXIT_ENTER_END - EXIT_OPEN_TIME), 0.0, 1.0)
+	var dir := "r" if g.exit_from.x <= threshold.x else "l"
+	var pose := "run%d" % (int(walk * 9) % 4 + 1) if walk > 0.0 else "idle"
+	var pos := g.exit_from.lerp(threshold, minf(walk * 1.45, 1.0))
+	var retreat := clampf((walk - 0.45) / 0.55, 0.0, 1.0)
+	var sprite: Image = S["%s_%s_%s" % [p.skin, pose, dir]]
+	if retreat > 0.0:
+		var size := maxi(3, roundi(24.0 * (1.0 - retreat * 0.9)))
+		sprite = sprite.duplicate()
+		sprite.resize(size, size, Image.INTERPOLATE_NEAREST)
+		pos.y -= retreat * 11.0
+	blit(sprite, pos.x - sprite.get_width() / 2.0, pos.y - sprite.get_height())
 
 func draw_player(p: Player, time: float) -> void:
 	var blink := p.invuln > 0 and int(p.invuln * 12) % 2 == 0
@@ -2458,7 +2542,8 @@ func draw_boss(b: Boss, time: float) -> void:
 		return
 	var t := int(time * (9 if b.state == "chase" else 4)) % 2 + 1
 	var l := "l" if b.dir < 0 else ""
-	var key := "bb_%s%d%s" % [b.kind, t, l]
+	var form := "baron_crimson" if b.kind == "baron" and b.phase == 2 else b.kind
+	var key := "bb_%s%d%s" % [form, t, l]
 	if not S.has(key):
 		key = "bb_mole%d%s" % [t, l]
 	if b.kind == "mole" and abs(b.vx) > 20 and b.on_ground:
@@ -2467,15 +2552,31 @@ func draw_boss(b: Boss, time: float) -> void:
 		WR(dx + (-4 if b.dir < 0 else 4), round(b.y + 26), 2, 2, "#8a5a32")
 	# 40x40 sprite centred on the boss hitbox, feet on the ground
 	blit(S[key], round(b.x) - 6, round(b.y) - 9)
-	if b.kind == "owl" and b.state == "throw":
+	if form == "baron_crimson" and b.state == "throw":
+		var cane := b.x + (30.0 if b.dir > 0 else 0.0)
+		blit_c(Backdrop.glow(9 + int(time * 12) % 3, "#ff442c", 0.50), cane, b.y + 4.0)
+	if b.kind == "caldera" and b.state == "throw":
 		var flame_x := b.x + (29 if b.dir > 0 else -2)
 		WR(flame_x, b.y + 4, 5, 10, "#f05b25")
 		WR(flame_x + 1, b.y + 6, 3, 6, "#ffd066")
+	if b.kind == "yeti" and b.state == "throw":
+		var snow_x := b.x + (29.0 if b.dir > 0 else -11.0)
+		var snow_y := b.y + 1.0 + roundf(sin(time * 15.0) * 2.0)
+		blit(S["snowball"], roundf(snow_x), roundf(snow_y))
+		WR(snow_x + 4, snow_y - 4, 1, 3, "#e7f8ff")
+		WR(snow_x + 3, snow_y - 3, 3, 1, "#e7f8ff")
 	if b.kind == "robot" and b.state == "throw":
 		var sx: float = b.x + (29 if b.dir > 0 else -4)
 		var sy: float = b.y + 10
 		WR(sx, sy, 3, 3, "#edac43")
 		WR(sx + 1, sy + 1, 1, 1, "#fff3bb")
+	if b.kind == "mad" and b.state == "throw":
+		var gx := b.x + 14.0
+		var gy := b.y - 11.0
+		blit_c(Backdrop.glow(12 + int(time * 12) % 3, "#77ff87", 0.42), gx, gy)
+		blit_c(S["lab_orb"], gx, gy)
+		WR(gx - 6, gy - 4, 1, 2, "#b4ffa9")
+		WR(gx + 5, gy - 4, 1, 2, "#b4ffa9")
 
 func put_ui(img: Image, x: float, y: float) -> void:
 	fb.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(int(x), int(y)))

@@ -72,6 +72,14 @@ static func _fireball() -> Image:
 	_put(g, [[2, 8], [1, 9], [3, 9], [7, 9], [8, 8], [5, 10]], "f")
 	return _img(11, 11, g, {"r": "#e84720", "y": "#ffb638", "w": "#fff1ad", "f": "#ff782c"})
 
+static func _snowball() -> Image:
+	var g := {}
+	Art._disc(g, 5.0, 5.0, 4.8, 4.8, "o")
+	Art._disc(g, 5.0, 5.0, 3.7, 3.7, "b")
+	Art._disc(g, 4.6, 4.5, 3.1, 2.9, "w")
+	_put(g, [[3, 2], [2, 3], [4, 3], [3, 4]], "h")
+	return _img(10, 10, g, {"o": "#304c76", "b": "#a6cee9", "w": "#ffffff", "h": "#edfaff"})
+
 static func _lava() -> Image:
 	var img := Art.new_img(16, 16)
 	Art.R(img, 0, 0, 16, 16, "#9c2a25")
@@ -105,7 +113,7 @@ static func _crate() -> Image:
 	Art.R(img, 0, 0, 16, 1, "#2a1408"); Art.R(img, 0, 15, 16, 1, "#2a1408")
 	return img
 
-static func _door() -> Image:
+static func _door(gap := 0) -> Image:
 	var img := Art.new_img(24, 32)
 	var g := {}
 	# stone arch
@@ -120,18 +128,23 @@ static func _door() -> Image:
 	Art._disc(d, 12.0, 12.0, 8.0, 8.0, "w")
 	Art._rect(d, 4, 12, 16, 20, "w")
 	for p in d:
+		g[p] = "t" if p.y == 31 else ("b" if p.y >= 25 else "D")
 		var key := "w"
 		if p.x % 4 == 0:
 			key = "W"
 		elif p.x % 4 == 1:
 			key = "h"
-		g[p] = key
-	for y in [14, 24]:
-		for x in range(4, 20):
-			g[Vector2i(x, y)] = "i"
-	_put(g, [[16, 19], [17, 19], [16, 20], [17, 20]], "k")
-	_put(g, [[16, 19]], "K")
-	img = _img(24, 32, g, {"a": "#8a7e98", "A": "#a49ab4", "w": "#8a5a30", "W": "#5a3618", "h": "#a8743e", "i": "#3a3440", "k": "#f0c040", "K": "#fff0a0"}, false)
+		d[p] = "i" if p.y in [14, 24] else key
+	_put(d, [[16, 19], [17, 19], [16, 20], [17, 20]], "k")
+	_put(d, [[16, 19]], "K")
+	# As the leaf swings inward, its apparent width narrows toward the left hinge.
+	for y in 32:
+		for x in range(4, 20 - gap):
+			var source := Vector2i(4 + int((x - 4) * 16.0 / (16 - gap)), y)
+			var dest := Vector2i(x, y)
+			if d.has(source) and (gap == 0 or d.has(dest)):
+				g[dest] = d[source]
+	img = _img(24, 32, g, {"a": "#8a7e98", "A": "#a49ab4", "w": "#8a5a30", "W": "#5a3618", "h": "#a8743e", "i": "#3a3440", "k": "#f0c040", "K": "#fff0a0", "D": "#100d22", "b": "#1f2e46", "t": "#597b92"}, false)
 	# outline the arch only on its outside
 	for y in 32:
 		for x in 24:
@@ -230,7 +243,10 @@ static func _rock() -> Image:
 static func build(S: Dictionary) -> void:
 	S["rock"] = _rock()
 	S["fireball"] = _fireball()
+	S["snowball"] = _snowball()
 	S["lava"] = _lava()
+	S["lab_arc"] = LabArt.electric_plate()
+	S["lab_orb"] = LabArt.orb()
 	S["steel_nut"] = _steel_nut()
 	S["nut"] = _acorn()
 	S["gem"] = _gem()
@@ -238,6 +254,8 @@ static func build(S: Dictionary) -> void:
 	S["heart"] = _heart()
 	S["crate"] = _crate()
 	S["door"] = _door()
+	for gap in range(1, 16):
+		S["door_%d" % gap] = _door(gap)
 	S["spring"] = _spring()
 	S["spike"] = _spike()
 	S["ui_heart"] = _ui_heart("#ff5a7a", "#c8304e", false)

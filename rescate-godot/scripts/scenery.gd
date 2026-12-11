@@ -44,8 +44,10 @@ static func _make_sky(theme: String, height := H) -> Image:
 	match theme:
 		"forest": cols = ["#2860c8", "#3c84e8", "#5ca4f8", "#84c4ff", "#b4e0ff", "#dcf4f0"]
 		"city": cols = ["#141a3c", "#24305c", "#3c4a80", "#6a6ea0", "#b08aa8", "#f0b090"]
+		"lab": cols = ["#171426", "#201931", "#2a2040", "#34294c", "#3a375a", "#28515b"]
 		"factory": cols = ["#2a2c34", "#3c404a", "#545a64", "#6e727a", "#8c8a84", "#b0a080"]
 		"mountain": cols = ["#3460c0", "#5084d8", "#78a8ec", "#a4ccf8", "#d0e8ff", "#f4fbff"]
+		"clocktower": cols = ["#111b2d", "#1a2b3d", "#253f4b", "#345554", "#506a58", "#74634a"]
 		"volcano": cols = ["#190d24", "#32132b", "#622034", "#a33232", "#d85c30", "#f5a34b"]
 		_: cols = ["#120818", "#22102c", "#3a1840", "#5a2448", "#84304a", "#b04838"]
 	var img := Art.dithered_gradient(Vector2i(W, height), cols)
@@ -60,11 +62,14 @@ static func _make_sky(theme: String, height := H) -> Image:
 # ------------------------------------------------------------------ tiles
 # Each theme gets: top (walkable surface), fill (under the surface), brick ("=" blocks), platform.
 static func build_tiles(T: Dictionary) -> void:
-	for th in ["forest", "city", "factory", "mountain", "fortress", "volcano"]:
+	for th in ["forest", "city", "factory", "mountain", "fortress", "volcano", "clocktower"]:
 		T[th + "_top"] = _tile(th, "top")
 		T[th + "_fill"] = _tile(th, "fill")
 		T[th + "_brick"] = _tile(th, "brick")
 		T[th + "_plat"] = _plat(th)
+	for kind in ["top", "fill", "brick"]:
+		T["lab_" + kind] = LabArt.tile(kind)
+	T["lab_plat"] = LabArt.platform()
 
 static func _noise_fill(g: Image, a: String, b: String, s: int, amount: int) -> void:
 	for y in 16:
@@ -77,6 +82,12 @@ static func _noise_fill(g: Image, a: String, b: String, s: int, amount: int) -> 
 static func _tile(th: String, kind: String) -> Image:
 	var g := Art.new_img(16, 16)
 	match th:
+		"clocktower":
+			_bricks(g, "#354653", "#405763", "#202e3c", "#526979", 0)
+			if kind == "top":
+				R(g, 0, 0, 16, 3, "#bb884b")
+				R(g, 0, 0, 16, 1, "#efc17c")
+				R(g, 1, 1, 1, 2, "#745639"); R(g, 14, 1, 1, 2, "#745639")
 		"volcano":
 			_noise_fill(g, "#302934", "#211d2b", 41, 460)
 			R(g, 2, 10, 7, 1, "#5a4350"); R(g, 10, 5, 4, 1, "#60414a")
@@ -182,6 +193,11 @@ static func _stone_blocks(g: Image, base: String, light: String, dark: String, m
 static func _plat(th: String) -> Image:
 	var g := Art.new_img(16, 16)
 	match th:
+		"clocktower":
+			R(g, 0, 4, 16, 7, "#785439")
+			R(g, 0, 4, 16, 2, "#d7a05e")
+			R(g, 0, 10, 16, 1, "#332c3a")
+			R(g, 2, 7, 2, 2, "#bd8753"); R(g, 12, 7, 2, 2, "#bd8753")
 		"volcano":
 			R(g, 0, 4, 16, 7, "#4d3540")
 			R(g, 0, 4, 16, 2, "#d66737")
@@ -252,7 +268,9 @@ static func props(img: Image, theme: String, off: float, t: float) -> void:
 
 static func _draw_prop(img: Image, theme: String, v: int, x: float, base: float, t: float) -> void:
 	match theme:
+		"lab": pass # indoor scenery is in the Laboratory parallax layers
 		"volcano": _volcano_prop(img, v, x, base, t)
+		"clocktower": pass # Gears and dials are rendered inside the tower backdrop.
 		"forest": _forest_prop(img, v, x, base, t)
 		"city": _city_prop(img, v, x, base, t)
 		"factory": _factory_prop(img, v, x, base, t)

@@ -22,7 +22,7 @@ const CHAPTERS := [
 	["EL TALLER DE HIERRO", "Engranajes que no perdonan a los distraídos."],
 	["AZOTEAS DEL VIENTO", "Un paso en falso y la ciudad te traga."],
 	["LAS CLOACAS", "Bajo la ciudad, algo se arrastra en la oscuridad."],
-	["EL BOSQUE MARCHITO", "Así se ve el hogar sin la Bellota de Ámbar."],
+	["LAS MONTAÑAS DE VULCANO", "Entre montañas de fuego, la lava corta el paso."],
 	["LA MONTAÑA BLANCA", "El frío no tiene piedad de los pequeños."],
 	["LA TORRE DEL RELOJ", "Cada segundo cuenta. El Barón lo sabe."],
 	["EL LABORATORIO", "Aquí nacieron los peores inventos del Barón."],

@@ -82,14 +82,25 @@ func check_boss_life_reward() -> void:
 	var final_game = m.game
 	var final_boss = final_game.boss
 	var drops_before: int = final_game.items.size()
-	while final_boss.phase < final_boss.phases:
-		final_boss.invuln = 0
-		m.damage_boss(final_game, final_boss, final_boss.hp, final_game.players[0])
-	check("intermediate Baron phases don't drop a diamond", final_game.items.size() == drops_before)
+	check("Baron opening is a normal one-shot form", final_boss.phase == 1 and final_boss.shots_per_burst == 1)
+	m.damage_boss(final_game, final_boss, final_boss.hp, final_game.players[0])
+	check("Baron transforms once at 14 HP and a two-shot attack",
+		final_boss.alive and final_boss.phase == 2 and final_boss.hp == 14 and final_boss.angry and final_boss.shots_per_burst == 2)
+	check("transformation doesn't drop a diamond or open the exit", final_game.items.size() == drops_before and final_game.exit == null)
+	var normal_sprite: Image = m.S["bb_baron1"]
+	var crimson_sprite: Image = m.S["bb_baron_crimson1"]
+	var red_pixels := 0
+	for x in crimson_sprite.get_width():
+		for y in crimson_sprite.get_height():
+			var px := crimson_sprite.get_pixel(x, y)
+			if px.a > 0.9 and px.r > 0.70 and px.g < 0.42 and px.b < 0.40 and normal_sprite.get_pixel(x, y) != px:
+				red_pixels += 1
+	check("Baron's new visible form has vivid red fur and both directions",
+		red_pixels >= 70 and m.S.has("bb_baron_crimson1l") and m.S.has("bb_baron_crimson2l"))
 	final_boss.invuln = 0
 	m.damage_boss(final_game, final_boss, final_boss.hp, final_game.players[0])
 	var diamond_count: int = final_game.items.filter(func(it): return it.type == "life_gem").size()
-	check("final Baron defeat drops exactly one green diamond", diamond_count == 1)
+	check("second Baron defeat is final, opens the door and drops one green diamond", diamond_count == 1 and not final_boss.alive and final_boss.phase == 2 and final_game.exit != null)
 	var landing_game = m.load_level(5)
 	var airborne_boss = landing_game.boss
 	airborne_boss.y = 48.0
@@ -356,10 +367,26 @@ func run() -> void:
 	fortress_route_checks()
 	volcano_checks()
 	key1_box_checks()
+	laboratory_checks()
 
 	print("\n".join(results))
 	print("RESULT: %d failed of %d" % [fails, results.size()])
 	quit(1 if fails > 0 else 0)
+
+func laboratory_checks() -> void:
+	var lab = m.load_level(8)
+	var workshop = m.load_level(2)
+	check("Laboratory has a distinct map and the Workshop stays an outdoor factory",
+		lab.level["theme"] == "lab" and workshop.level["theme"] == "factory" and lab.level["map"] != workshop.level["map"])
+	check("Laboratory has energized floors, multiple elevator directions and its own platforms",
+		m.tile_at(lab.level, 13, 11) == "S" and m.tile_at(lab.level, 45, 13) == "S"
+		and lab.platforms.map(func(platform): return platform["axis"]) == ["h", "v", "v"]
+		and m.T["lab_plat"].get_data() != m.T["factory_plat"].get_data())
+	var lab_scene := Art.new_img(384, 224)
+	var workshop_scene := Art.new_img(384, 224)
+	Art.draw_parallax(lab_scene, "lab", 97.0, 0.25)
+	Art.draw_parallax(workshop_scene, "factory", 97.0, 0.25)
+	check("Laboratory renders indoors with its own parallax art", lab_scene.get_data() != workshop_scene.get_data())
 
 func life_reserve_checks() -> void:
 	start(1)
@@ -374,6 +401,14 @@ func life_reserve_checks() -> void:
 	g.items = [m.Item.new(p.x, p.y, "nut"), m.Item.new(p.x, p.y, "heart")]
 	m.update_items(g, 0.0)
 	check("heart and acorn rewards heal without granting attempts", p.lives == 4 and p.attempts == 5)
+	check("heart and acorn healing report energy, not extra lives", g.texts.filter(func(t): return t["text"] == "+1 ENERGÍA").size() == 2)
+	p.lives = p.max_lives
+	g.texts.clear()
+	g.items = [m.Item.new(p.x, p.y, "life_gem"), m.Item.new(p.x, p.y, "heart")]
+	m.update_items(g, 0.0)
+	check("green diamond reports a life, full-health heart reports points only",
+		p.lives == p.max_lives and p.attempts == 6 and g.texts.map(func(t): return t["text"]) == ["+1 VIDA", "+100"])
+	p.attempts = 5
 	var spawn := Vector2(p.x, p.y)
 	var elapsed_deaths := 0
 	var schedule_ok := true
@@ -500,14 +535,16 @@ func fortress_route_checks() -> void:
 	check("Fortaleza has all four new sentries", sentries.get(Vector2i(51, 10)) == "beetle"
 		and sentries.get(Vector2i(74, 6)) == "bat" and sentries.get(Vector2i(102, 9)) == "mole"
 		and sentries.get(Vector2i(119, 10)) == "jumper")
-	check("Fortaleza keeps the Baron's original three phases and 12 opening HP",
-		level.boss.kind == "baron" and level.boss.phases == 3 and level.boss.hp == 12)
+	check("Fortaleza keeps the Baron's 12 opening HP and exactly two forms",
+		level.boss.kind == "baron" and level.boss.phases == 2 and level.boss.hp == 12)
 
 func volcano_checks() -> void:
 	var story_before: bool = m.story_enabled
 	m.story_enabled = false
 	var forest = m.load_level(0)
 	var level = m.load_level(5)
+	check("Vulcano chapter names its mountains", Story.CHAPTERS[5][0] == "LAS MONTAÑAS DE VULCANO" and Story.CHAPTERS[5][1].contains("montañas de fuego") and not Story.CHAPTERS[5][1].contains("bosque"))
+	check("Vulcano chapter title fits desktop and phone cards", PixelFont.width(Story.CHAPTERS[5][0], 2) <= 340 and PixelFont.width(Story.CHAPTERS[5][0], 1) <= 224)
 	check("Vulcano is level 6 and level 1 remains the forest", m.SHORT_NAMES[5] == "Vulcano" and m.SHORT_NAMES[0] == "Jardín" and level.level["theme"] == "volcano" and forest.level["theme"] == "forest" and level.level["map"] != forest.level["map"])
 	var lava_ok := true
 	for first in [28, 59, 91, 122]:
@@ -515,8 +552,55 @@ func volcano_checks() -> void:
 			lava_ok = lava_ok and m.tile_at(level.level, x, 11) == "." and m.tile_at(level.level, x, 12) == "S"
 		lava_ok = lava_ok and m.tile_at(level.level, first - 1, 11) == "#" and m.tile_at(level.level, first + 4, 11) == "#"
 	check("Vulcano has four distinct lava crossings with solid approaches", lava_ok)
-	check("Vulcano keeps its own eight-HP guardian and level 10 keeps the Baron", level.boss.name == "Guardián de la Caldera" and level.boss.hp == 8 and m.load_level(9).boss.kind == "baron")
+	check("Vulcano keeps its own eight-HP guardian and level 10 keeps the Baron", level.boss.name == "Guardián de la Caldera" and level.boss.hp == 8 and level.boss.kind == "caldera" and m.load_level(9).boss.kind == "baron")
 	check("Vulcano art includes separate lava and fireball sprites", m.S.has("lava") and m.S.has("fireball"))
+	var red_pixels := 0
+	var old_red_pixels := 0
+	for y in 40:
+		for x in 40:
+			var hot: Color = m.S["bb_caldera1"].get_pixel(x, y)
+			var old: Color = m.S["bb_owl1"].get_pixel(x, y)
+			if hot.a > 0 and hot.r > hot.g * 1.5 and hot.r > hot.b * 1.2:
+				red_pixels += 1
+			if old.a > 0 and old.r > old.g * 1.5 and old.r > old.b * 1.2:
+				old_red_pixels += 1
+	check("caldera guardian has a red body, distinct from the old owl", red_pixels > old_red_pixels * 2, "(%d versus %d red pixels)" % [red_pixels, old_red_pixels])
+	var added_enemies := true
+	for tx in [35, 53, 73, 101, 143]:
+		added_enemies = added_enemies and GameData.LEVELS[5]["map"][10].substr(tx, 1) in ["B", "E", "J"] and m.tile_at(level.level, tx, 11) == "#"
+	check("Vulcano adds five spaced enemies on solid footing", added_enemies and level.enemies.size() == 11, "(%d enemies)" % level.enemies.size())
+	check("Vulcano adds low stone obstacles and narrower ledges", m.tile_at(level.level, 38, 10) == "#" and m.tile_at(level.level, 112, 10) == "#" and m.tile_at(level.level, 24, 9) == "." and m.tile_at(level.level, 25, 9) == "P")
+	start(1, 5)
+	var cadence_game = m.game
+	var guardian = cadence_game.boss
+	cadence_game.boss_active = true
+	guardian.state = "throw"; guardian.state_t = m.VOLCANO_FIRE_WINDUP
+	var warning_ticks := 0
+	while cadence_game.projectiles.is_empty() and warning_ticks < 100:
+		m.update_boss(cadence_game, m.DT)
+		warning_ticks += 1
+	check("Vulcano fire warning stays legible", warning_ticks * m.DT >= 0.68 and warning_ticks * m.DT <= 0.72)
+	var cycle_ticks := 0
+	cadence_game.projectiles.clear()
+	guardian.state = "throw"; guardian.state_t = m.VOLCANO_FIRE_WINDUP + m.VOLCANO_FIRE_RECOVERY
+	while cadence_game.projectiles.is_empty() and cycle_ticks < 200:
+		m.update_boss(cadence_game, m.DT)
+		cycle_ticks += 1
+	var old_ticks := 0
+	cadence_game.projectiles.clear()
+	guardian.kind = "owl"; guardian.state = "throw"; guardian.state_t = 0.9 + 1.35
+	while cadence_game.projectiles.is_empty() and old_ticks < 200:
+		m.update_boss(cadence_game, m.DT)
+		old_ticks += 1
+	check("Vulcano's equivalent volley cycle is 30 percent faster", cycle_ticks > 0 and absf(float(old_ticks) / cycle_ticks - 1.3) < 0.03, "(%d versus %d ticks)" % [cycle_ticks, old_ticks])
+
+	m.start_level(5, false)
+	frames(12)
+	check("Vulcano chapter renders at level entry", m.state == "intro" and m.level_index == 5)
+	m.web_phone_view = true
+	m.render()
+	m.web_phone_view = false
+	m.render()
 
 	start(1, 5)
 	var g = m.game
@@ -551,7 +635,7 @@ func volcano_checks() -> void:
 				up(KEY_Z)
 	up(KEY_Z)
 	up(KEY_RIGHT)
-	check("Vulcano route reaches the guardian by walking and jumping", reached and p.lives == lives and p.attempts == attempts, "(x %.1f, hearts %d/%d, lives %d/%d, state %s)" % [p.x, p.lives, lives, p.attempts, attempts, m.state])
+	check("Vulcano route reaches the guardian by walking and jumping", reached and p.lives > 0 and p.attempts == attempts, "(x %.1f, hearts %d/%d, lives %d/%d, state %s)" % [p.x, p.lives, lives, p.attempts, attempts, m.state])
 	m.story_enabled = story_before
 
 # Bugs found by tests/fuzz.gd; each check keeps one of them fixed.
@@ -868,6 +952,36 @@ func door_key_checks() -> void:
 		wait_playing()
 
 
+	# Use the real web input callback; it routes the phone's jump button to the same exit.
+	start(1, 0)
+	var g = m.game
+	var hero = g.players[0]
+	hero.invuln = 999
+	hero.attempts = 6
+	m.damage_boss(g, g.boss, g.boss.hp, hero)
+	frames(5)
+	hero.x = g.exit["x"] - 5
+	hero.y = g.exit["y"] + 16
+	hero.vy = 0
+	var before_score: int = hero.score
+	m._on_web_touch(["jump", true])
+	frames(1)
+	m._on_web_touch(["jump", false])
+	check("touch jump starts exit without skipping the level", g.completed and m.game == g and g.exiting_player == hero and m.exit_gap(g) == 0)
+	frames(24)
+	var closed_art: Image = m.S["door"]
+	var open_art: Image = m.S["door_15"]
+	var open_px := open_art.get_pixel(16, 14)
+	check("the exit opens to reveal a dark doorway", m.game == g and m.exit_gap(g) == 15
+		and closed_art.get_pixel(16, 14) != open_px and open_px == Art.C("#100d22"))
+	frames(52)
+	check("after the character enters, the door closes before the level changes",
+		m.game == g and m.exit_gap(g) > 0 and m.exit_gap(g) < 15 and hero.score == before_score + 500)
+	frames(17)
+	check("the next level loads once and keeps the earned life", m.game != g and m.game.index == 1
+		and m.game.players[0].attempts == 6 and m.game.players[0].score == hero.score)
+
+
 # Checks for the 6 confirmed bugs from the static audit (fixed in main.gd).
 func audit_fix_checks() -> void:
 	# Bug 1: moving platforms - player must ride platform with current-frame delta (no 1-frame desync)
@@ -1004,9 +1118,43 @@ func audit_fix_checks() -> void:
 			for fire in fan:
 				directions[signf(fire["vx"])] = true
 				arcs[fire["vy"]] = true
-			check("Vulcano guardian throws five fireballs together", fan.size() == 5 and fan.all(func(fire): return fire.get("sprite") == "fireball") and directions.size() == 3 and arcs.size() == 3 and b.state == "idle" and b.state_t >= 1.3)
+			check("Vulcano guardian throws five fireballs together", fan.size() == 5 and fan.all(func(fire): return fire.get("sprite") == "fireball") and directions.size() == 3 and arcs.size() == 3 and b.state == "idle" and is_equal_approx(b.state_t, m.VOLCANO_FIRE_RECOVERY))
+			check("Vulcano fires 30 percent faster without changing other action timers", is_equal_approx((0.9 + 1.35) / (m.VOLCANO_FIRE_WINDUP + b.state_t), 1.3) and m.VOLCANO_FIRE_WINDUP >= 0.65)
 			m.damage_boss(g, b, b.hp, p)
 			check("Vulcano guardian defeat removes its fireballs and opens the exit", not b.alive and g.projectiles.is_empty() and g.exit != null and not g.exit["locked"])
+			continue
+		if level == 6:
+			var volley: Array = g.projectiles.duplicate()
+			var angles := {}
+			for snow in volley:
+				angles[snow["vy"] / absf(snow["vx"])] = true
+			check("Yeti releases exactly four white snowballs together", volley.size() == 4 and volley.all(func(snow): return snow.get("sprite") == "snowball") and m.S["snowball"].get_pixel(5, 5).is_equal_approx(Color.WHITE))
+			check("Yeti fan takes four different forward trajectories", angles.size() == 4 and volley.all(func(snow): return signf(snow["vx"]) == b.dir))
+			for j in 30:
+				m.update_boss(g, m.DT)
+			check("Yeti recovers without delayed extra shots", b.state == "idle" and g.projectiles.size() == 4)
+			g.projectiles.clear()
+			p.x = b.x + 100
+			b.state = "throw"; b.state_t = m.YETI_SNOW_WINDUP
+			m.update_boss(g, m.DT)
+			check("Yeti gives a readable snowball windup", b.state == "throw" and b.state_t > 0.7 and g.projectiles.is_empty())
+			for j in 48:
+				m.update_boss(g, m.DT)
+			check("Yeti can throw a mirrored volley to his right", g.projectiles.size() == 4 and g.projectiles.all(func(snow): return snow["vx"] > 0))
+			m.damage_boss(g, b, b.hp, p)
+			check("Yeti defeat clears all the snowballs", not b.alive and g.projectiles.is_empty())
+			continue
+		if level == 8:
+			check("Scientist starts with eleven HP", b.hp == 11 and b.max_hp == 11)
+			var fan: Array = g.projectiles.duplicate()
+			var left := fan.filter(func(shot): return shot["vx"] < 0.0)
+			var right := fan.filter(func(shot): return shot["vx"] > 0.0)
+			var green: Color = m.S["lab_orb"].get_pixel(4, 4)
+			check("Scientist throws six green orbs in one fan", left.size() == 3 and right.size() == 3 and fan.all(func(shot): return shot.get("sprite") == "lab_orb") and green.g > green.r and green.g > green.b)
+			check("Scientist throws faster than his old generic shot", b.state == "idle" and b.state_t < 0.8 and m.LAB_ORB_WINDUP + b.state_t < 1.3 and m.LAB_ORB_WINDUP >= 0.4)
+			check("Scientist orbs have three arcs on each side", left.map(func(shot): return shot["vy"]) == [-168.0, -285.0, -345.0] and right.map(func(shot): return shot["vy"]) == [-345.0, -285.0, -168.0])
+			m.damage_boss(g, b, b.hp, p)
+			check("Scientist still opens the gate and drops a green life gem", not b.alive and g.projectiles.is_empty() and not g.exit["locked"] and g.items.any(func(it): return it.type == "life_gem"))
 			continue
 		var expected: int = 2 if level == 1 else 1
 		var correct_burst: bool = g.projectiles.size() == 1

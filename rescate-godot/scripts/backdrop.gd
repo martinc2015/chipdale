@@ -220,9 +220,11 @@ static func _theme_set(theme: String) -> Dictionary:
 		match theme:
 			"forest": set = _forest()
 			"city": set = _city()
+			"lab": set = LabArt.back(LW)
 			"factory": set = _factory()
 			"mountain": set = _mountain()
 			"volcano": set = _volcano()
+			"clocktower": set = _clocktower()
 			_: set = _fortress()
 		_prepare(set, theme)
 		_sets[theme] = set
@@ -590,6 +592,56 @@ static func _volcano() -> Dictionary:
 		"near": {"img": near, "f": 0.7, "y": H - 42},
 	}
 
+# The old clockworks: copper dials and brass gears behind the walkable galleries.
+static func _clocktower() -> Dictionary:
+	var far := _layer(208)
+	for x in range(0, LW, 96):
+		_rect(far, x + 5, 24, 14, 184, C("#243644"))
+		_rect(far, x + 7, 24, 2, 184, C("#344957"))
+		_rect(far, x + 82, 34, 5, 174, C("#344957"))
+	for y in [107, 158, 199]:
+		_rect(far, 0, y, LW, 4, C("#213a45"))
+		_rect(far, 0, y, LW, 1, C("#364f54"))
+	var mid := _layer(195)
+	var dials := []
+	for x in [164, 548]:
+		var cy := 81
+		_rect(mid, x - 1, cy + 35, 3, 79, C("#795e47"))
+		_ell(mid, x, cy + 111, 7, 9, C("#9c7448"))
+		_ell(mid, x, cy, 42, 42, C("#162731"))
+		_ell(mid, x, cy, 38, 38, C("#98704c"))
+		_ell(mid, x, cy, 34, 34, C("#463d38"))
+		_ell(mid, x, cy, 31, 31, C("#d6ae73"))
+		_ell(mid, x, cy + 2, 27, 28, C("#b4885b"))
+		for tick_i in 12:
+			var a := tick_i * TAU / 12.0
+			var mark := Vector2(x, cy) + Vector2(sin(a), -cos(a)) * 25.0
+			var w := 3 if tick_i % 3 == 0 else 2
+			_rect(mid, mark.x - 1, mark.y - 1, w, w, C("#5d4b3c"))
+		dials.append([x, cy, "clock_hands"])
+	for gear in [[73, 140, 22], [260, 148, 28], [450, 151, 25], [645, 142, 25]]:
+		var x: float = gear[0]
+		var y: float = gear[1]
+		var r: float = gear[2]
+		for tooth in 12:
+			var a := tooth * TAU / 12.0
+			_rect(mid, x + cos(a) * r - 4, y + sin(a) * r - 4, 8, 8, C("#5c5150"))
+		_ell(mid, x, y, r, r, C("#806d56"))
+		_ell(mid, x, y, r - 5, r - 5, C("#3f434a"))
+		_rect(mid, x - r + 4, y - 3, r * 2 - 8, 6, C("#665a4e"))
+		_rect(mid, x - 3, y - r + 4, 6, r * 2 - 8, C("#665a4e"))
+		_ell(mid, x, y, 5, 5, C("#be955f"))
+	var near := _layer(24)
+	_rect(near, 0, 22, LW, 2, C("#172b38"))
+	return {
+		"sky_body": [],
+		"layers": [
+			{"img": far, "f": 0.12, "y": 16, "lights": []},
+			{"img": mid, "f": 0.42, "y": 5, "lights": dials},
+		],
+		"near": {"img": near, "f": 0.70, "y": H - 24},
+	}
+
 static func _fortress() -> Dictionary:
 	var far := _layer(170)
 	var hs := PackedFloat32Array()
@@ -675,6 +727,8 @@ static func _draw_layer(dst: Image, L: Dictionary, off: float, offset_y: int) ->
 		_blit_loop(dst, L["solid"], off, offset_y + L["y"] + L["solid_y"], true)
 
 static func _sky_body(img: Image, b: Array, cam_x: float, t: float) -> void:
+	if b.is_empty():
+		return
 	var x: float = b[1] - cam_x * 0.02
 	var y: float = b[2]
 	match b[0]:
@@ -708,6 +762,17 @@ static func _lights(img: Image, L: Dictionary, off: float, t: float, offset_y: i
 			continue
 		var y: float = L["y"] + li[1] + offset_y
 		match li[2]:
+			"clock_hands":
+				for hand in [[t * 0.105 + 0.4, 23], [t * 0.008 - 0.9, 16]]:
+					var ray := Vector2(sin(hand[0]), -cos(hand[0]))
+					for k in int(hand[1]):
+						Art.R(img, x + ray.x * k, y + ray.y * k, 2, 2, "#4b3733")
+				Art.R(img, x - 2, y - 2, 4, 4, "#735335")
+			"lab_coil":
+				if int(t * 7 + li[0]) % 7 < 3:
+					put_center(img, glow(10, "#a57ddb", 0.45), x, y - 3)
+					Art.R(img, x, y - 8, 1, 4, "#d9c2ff")
+					Art.R(img, x - 2, y - 9, 3, 1, "#f5f2ff")
 			"blink":
 				if int(t * 1.5 + li[0]) % 2 == 0:
 					put_center(img, glow(4, "#ff4040", 0.5), x, y)
@@ -771,6 +836,11 @@ static func ambient(img: Image, theme: String, cam_x: float, t: float) -> void:
 	var width := img.get_width()
 	var height := img.get_height()
 	match theme:
+		"clocktower":
+			for k in 9:
+				var x := fposmod(k * 61.0 - cam_x * 0.62 + sin(t + k) * 9.0, width)
+				var y := fposmod(k * 43.0 + t * 5.0, height)
+				Art.R(img, x, y, 1, 1, "#b59566" if k % 3 else "#d1ad76")
 		"volcano":
 			for k in 14:
 				var x := fposmod(k * 67.0 - cam_x * 0.8 + sin(t + k) * 8, width)

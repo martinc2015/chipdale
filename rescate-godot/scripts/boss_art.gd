@@ -151,9 +151,12 @@ static func rat(f: int) -> Image:
 			g[q] = "t"
 	return _img(g, pal)
 
-static func owl(f: int) -> Image:
+static func owl(f: int, caldera := false) -> Image:
 	var pal := {"u": "#c89058", "U": "#8a5830", "c": "#f0d8a8", "m": "#b8c0d0", "M": "#6a7488", "r": "#d83a30", "y": "#f8d040",
 		"w": "#ffffff", "k": "#101018", "b": "#f8a030"}
+	if caldera:
+		pal["u"] = "#d93632"; pal["U"] = "#8f2429"; pal["c"] = "#ff8352"
+		pal["m"] = "#bd3438"; pal["M"] = "#70242e"; pal["r"] = "#ff643a"
 	var g := {}
 	_r(g, 13, 34, 6, 4, "b"); _r(g, 22, 34, 6, 4, "b")
 	_d(g, 20, 24, 14, 12, "u", "U")
@@ -236,9 +239,12 @@ static func scientist(f: int) -> Image:
 	_px(g, [[14, 22], [15, 22], [14, 23]], "e")
 	return _img(g, pal)
 
-static func baron(f: int) -> Image:
+static func baron(f: int, crimson := false) -> Image:
 	var pal := {"r": "#8a8a98", "R": "#4a4a58", "d": "#1a1a22", "c": "#b02030", "C": "#701018", "y": "#f8d040", "Y": "#b08a10",
 		"m": "#e8e8f0", "w": "#ffffff", "k": "#101018", "h": "#2a2030"}
+	if crimson:
+		pal.merge({"r": "#ec5348", "R": "#9e2939", "d": "#41152a", "c": "#c62836", "C": "#741b32",
+			"y": "#ffb758", "Y": "#ba5435", "m": "#ff9571", "h": "#2d1426"}, true)
 	var g := {}
 	_feet(g, f, 11, 23, 7, "d")
 	_d(g, 12, 26, 11, 10, "c", "C")                      # cape behind
@@ -247,8 +253,15 @@ static func baron(f: int) -> Image:
 	_d(g, 23, 13, 9, 7, "r", "R")
 	_d(g, 31, 15, 3, 2, "m")                             # snout
 	_d(g, 15, 7, 3, 3, "R"); _d(g, 29, 7, 3, 3, "R")     # ears
-	_r(g, 15, 0, 15, 6, "h"); _r(g, 12, 5, 21, 2, "h")    # top hat
-	_r(g, 15, 3, 15, 1, "c")
+	if crimson:
+		# Jagged crown and pointed shoulder armor replace his gentleman's top hat.
+		_r(g, 14, 4, 17, 5, "R")
+		_px(g, [[14, 3], [14, 2], [15, 4], [21, 2], [22, 1], [23, 2], [29, 4], [30, 3], [30, 2]], "y")
+		_r(g, 11, 19, 5, 6, "C"); _r(g, 28, 19, 5, 6, "C")
+		_px(g, [[10, 18], [11, 19], [12, 20], [33, 18], [32, 19], [31, 20]], "r")
+	else:
+		_r(g, 15, 0, 15, 6, "h"); _r(g, 12, 5, 21, 2, "h")    # top hat
+		_r(g, 15, 3, 15, 1, "c")
 	_r(g, 34, 14 + f, 2, 22 - f, "Y"); _d(g, 35, 13 + f, 2.5, 2.5, "y", "Y")   # cane
 	_d(g, 33, 24, 3, 3, "r", "R")
 	# striped tail
@@ -262,6 +275,10 @@ static func baron(f: int) -> Image:
 	_px(g, [[30, 15], [30, 16], [29, 17]], "Y")
 	_px(g, [[34, 15]], "k")
 	_px(g, [[19, 22], [19, 25], [19, 28]], "y")
+	if crimson:
+		_px(g, [[18, 11], [19, 12], [20, 12], [21, 12], [25, 12], [26, 12], [27, 11]], "y")
+		_r(g, 27, 16, 6, 2, "d")
+		_px(g, [[28, 16], [31, 16]], "w")
 	return _img(g, pal)
 
 static func make(kind: String, f: int) -> Image:
@@ -272,13 +289,15 @@ static func make(kind: String, f: int) -> Image:
 		"crow": return crow(f)
 		"rat": return rat(f)
 		"owl": return owl(f)
+		"caldera": return owl(f, true)
 		"yeti": return yeti(f)
 		"clock": return clock(f)
 		"mad": return scientist(f)
+		"baron_crimson": return baron(f, true)
 	return baron(f)
 
 static func build(S: Dictionary) -> void:
-	for kind in ["mole", "lizard", "robot", "crow", "rat", "owl", "yeti", "clock", "mad", "baron"]:
+	for kind in ["mole", "lizard", "robot", "crow", "rat", "owl", "caldera", "yeti", "clock", "mad", "baron", "baron_crimson"]:
 		for f in 2:
 			var img := make(kind, f)
 			S["bb_%s%d" % [kind, f + 1]] = img
