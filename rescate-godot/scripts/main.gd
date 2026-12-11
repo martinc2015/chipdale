@@ -11,6 +11,7 @@ const TILE := 16
 const GRAVITY := 1500.0
 const MAX_FALL := 620.0
 const DT := 1.0 / 60.0
+const LIZARD_BURST_GAP := 0.28
 const SAVE_PATH := "user://save.json"
 var save_path := SAVE_PATH   # tests point this at their own file so they never touch the player's save
 
@@ -1410,14 +1411,18 @@ func update_boss(g: Game, dt: float) -> void:
 				spawn_burst(g, boss.x + 14, boss.y + 28, "#d8c8a0", 8)
 			else:
 				boss.vx = boss.dir * 80
-		"throw":
+		"throw", "throw_followup":
 			boss.vx = 0
 			if boss.state_t <= 0:
 				var d := -1 if dist < 0 else 1
 				boss.dir = d
 				g.projectiles.append({"x": boss.x + 10, "y": boss.y + 8, "vx": d * (200.0 if boss.angry else 160.0), "vy": -260.0, "w": 10, "h": 10, "dead": false})
 				synth.play("throw")
-				boss.state = "idle"; boss.state_t = 0.8
+				if boss.kind == "lizard" and boss.state == "throw":
+					# Keeping the second shot in the state machine lets a hit interrupt the burst.
+					boss.state = "throw_followup"; boss.state_t = LIZARD_BURST_GAP
+				else:
+					boss.state = "idle"; boss.state_t = 0.8
 		"stunned":
 			boss.vx = 0
 			if boss.state_t <= 0:
