@@ -1739,7 +1739,7 @@ func total_score() -> int:
 const MENU_OPTIONS_Y := 85.0
 
 func menu_items() -> Array:
-	var items := ["JUGAR", "JUGADORES: %d" % num_players, "NIVELES", "SONIDO: %s" % ("OFF" if synth.muted else "ON")]
+	var items := ["JUGAR", "COOPERATIVO: %s" % ("ON" if num_players == 2 else "OFF"), "NIVELES", "SONIDO: %s" % ("OFF" if synth.muted else "ON")]
 	# browsers have no window to quit from: the web build omits the exit row
 	if not OS.has_feature("web"):
 		items.append("SALIR DEL JUEGO")

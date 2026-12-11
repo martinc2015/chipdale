@@ -488,10 +488,10 @@ func player_count_checks() -> void:
 	check("an old save with 2 players still opens in 1 player", m.num_players == 1, str(m.num_players))
 	m.go_menu()
 	frames(2)
-	check("title menu shows JUGADORES: 1 by default", m.menu_items()[1] == "JUGADORES: 1", str(m.menu_items()))
+	check("title menu shows COOPERATIVO: OFF by default", m.menu_items()[1] == "COOPERATIVO: OFF", str(m.menu_items()))
 	m.menu_sel = 1
 	tap(KEY_ENTER)
-	check("title menu switches to 2 players", m.num_players == 2 and m.menu_items()[1] == "JUGADORES: 2", str(m.menu_items()))
+	check("title menu switches to 2 players", m.num_players == 2 and m.menu_items()[1] == "COOPERATIVO: ON", str(m.menu_items()))
 	m.write_save()
 	check("2 players is not written to the save", not FileAccess.get_file_as_string(TEST_SAVE).contains("players"), FileAccess.get_file_as_string(TEST_SAVE))
 	check("the player's own save file is not touched by tests", m.save_path == TEST_SAVE)
