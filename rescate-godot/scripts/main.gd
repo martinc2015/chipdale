@@ -810,8 +810,8 @@ func update_game(g: Game, dt: float) -> void:
 func approach(v: float, target: float, amount: float) -> float:
 	return min(target, v + amount) if v < target else max(target, v - amount)
 
-func hurt_player(g: Game, p: Player, from_x = null) -> void:
-	if p.invuln > 0 or p.dead or p.out or g.completed:
+func hurt_player(g: Game, p: Player, from_x = null, ignore_invulnerability := false) -> void:
+	if p.dead or p.out or g.completed or (p.invuln > 0 and not ignore_invulnerability):
 		return
 	p.lives -= 1
 	p.invuln = 1.6
@@ -982,16 +982,18 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 	else:
 		p.ground_t = 0.0
 
-	if p.hit_hazard:
+	if p.fell_out:
+		p.fell_out = false
+		p.hit_hazard = false # A fall and a hazard on the same tick only cost one heart.
+		hurt_player(g, p, null, true)
+		if p.dead:
+			return
+		place_at_safe_spot(g, p)
+	elif p.hit_hazard:
 		p.hit_hazard = false
 		hurt_player(g, p)
 		if not p.dead:
 			p.y -= 8
-	if p.fell_out:
-		p.fell_out = false
-		hurt_player(g, p)
-		if not p.dead:
-			place_at_safe_spot(g, p)
 
 	if inp["act"] and p.throw_cd <= 0:
 		if p.carrying != null:

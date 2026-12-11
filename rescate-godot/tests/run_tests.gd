@@ -259,6 +259,7 @@ func run() -> void:
 	check("both out -> game over", m.state == "gameover")
 	shot("10-gameover")
 	life_reserve_checks()
+	pit_invulnerability_checks()
 	web_progress_checks()
 	regressions()
 	story_checks()
@@ -343,6 +344,31 @@ func life_reserve_checks() -> void:
 	wait_playing()
 	p = m.game.players[0]
 	check("pause restart can refill hearts but not the attempt reserve", m.level_index == 1 and p.attempts == 3 and p.lives == 5)
+
+func pit_invulnerability_checks() -> void:
+	start(1)
+	var g = m.game
+	g.enemies.clear()
+	var p = g.players[0]
+	p.invuln = 1.6
+	m.hurt_player(g, p)
+	check("enemy damage still respects blinking protection", p.lives == 5 and p.attempts == 5)
+	p.safe_x = 64
+	p.safe_y = 160
+	p.fell_out = true
+	p.hit_hazard = true
+	m.tick()
+	check("a pit costs exactly one heart during blinking, even with a simultaneous hazard", p.lives == 4 and p.attempts == 5 and not p.dead)
+	check("a nonlethal protected fall returns to the safe point and keeps protection", absf(p.x - 64.0) < 1.0 and p.invuln > 0)
+	p.lives = 1
+	p.fell_out = true
+	g.hit_stop = 0
+	m.tick()
+	check("a pit on the last heart consumes one full life even while blinking", p.dead and p.lives == 0 and p.attempts == 4)
+	frames(90)
+	wait_playing()
+	p = m.game.players[0]
+	check("the fatal protected fall restarts at full health without refilling lives", m.game != g and p.lives == 5 and p.attempts == 4)
 
 func web_progress_checks() -> void:
 	var old_unlocked: int = m.unlocked
