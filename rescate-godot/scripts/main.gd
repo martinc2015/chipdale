@@ -203,6 +203,7 @@ var keys := {}
 var just := {}
 var web_touch_enabled := false
 var web_phone_view := false
+var menu_text_cache: Dictionary = {}
 var build_version := ""
 var build_published := ""
 var build_author := ""
@@ -2462,13 +2463,29 @@ func draw_panel(x: float, y: float, w: float, h: float) -> void:
 	Art.R(fb, x - 2, y - 2, w + 4, h + 4, "#6850b0")
 	Art.R(fb, x, y, w, h, "#282840")
 
-func draw_options(items: Array, y: float, sel: int) -> void:
+# Use the menu's own glyphs and shadow at intermediate sizes, with no blurred pixels.
+func draw_menu_text(label: String, center: float, y: float, col: String, scale: float) -> void:
+	var key := [label, col, scale]
+	var sprite: Image = menu_text_cache.get(key)
+	if sprite == null:
+		sprite = Image.create_empty(PixelFont.width(label) + 1, 11, false, Image.FORMAT_RGBA8)
+		PixelFont.draw(sprite, label, 0, 3, Art.C(col), 1, 0, Color.BLACK)
+		sprite.resize(roundi(sprite.get_width() * scale), roundi(sprite.get_height() * scale), Image.INTERPOLATE_NEAREST)
+		menu_text_cache[key] = sprite
+	fb.blend_rect(sprite, Rect2i(Vector2i.ZERO, sprite.get_size()), Vector2i(roundi(center - sprite.get_width() / 2.0), roundi(y - 3.0 * scale)))
+
+func draw_options(items: Array, y: float, sel: int, main_menu := false) -> void:
 	for i in items.size():
 		var col := "#f8d858" if i == sel else "#f8f8f8"
-		text(items[i], frame_width / 2.0, y + i * 14, col, 1, 1)
+		var center := frame_width / 2.0
+		var row := y + i * 14
+		if main_menu:
+			draw_menu_text(items[i], center, row, col, 1.5)
+		else:
+			text(items[i], center, row, col, 1, 1)
 		if i == sel:
-			var w := PixelFont.width(items[i])
-			text(">", frame_width / 2.0 - w / 2.0 - 10, y + i * 14, "#f8d858")
+			var w := PixelFont.width(items[i]) * (1.5 if main_menu else 1.0)
+			text(">", center - w / 2.0 - 10, row + (2 if main_menu else 0), "#f8d858")
 
 func draw_main_menu() -> void:
 	if phone_view_active:
@@ -2485,18 +2502,24 @@ func draw_main_menu() -> void:
 	Art.R(fb, frame_width / 2.0 - 90, 64 + lift, 180, 1, "#c89040")
 	text("LA BELLOTA DE ÁMBAR", frame_width / 2.0, 68 + lift, "#f8e8c0", 1, 1)
 	draw_panel(layout_offset.x + 112, top + 82, W - 224, 54)
-	draw_options(menu_items(), top + MENU_OPTIONS_Y, menu_sel)
+	draw_options(menu_items(), top + MENU_OPTIONS_Y, menu_sel, true)
 	var help_lines := ["MOVER: flechas o WASD", "SALTAR: Z o Espacio", "CAJA (agarrar/tirar): X, 1 o punto", "Abajo con caja: esconderse · ESC pausa"] if num_players == 1 else ["J1: WASD mover · F saltar · G,1,. caja", "J2: flechas mover · K saltar · L caja", "CAJA: agarrar/tirar · Abajo: esconderse", "ESC pausa · M sonido · Teclado o mando"]
 	if web_touch_enabled:
 		help_lines = ["CRUCETA: mover", "A: saltar   B: agarrar o lanzar caja", "Abajo con caja: esconderse   II: pausa"]
 		if num_players == 2:
 			help_lines.append("MANDO TACTIL: J1   J2: teclado o mando")
 	var center := frame_width / 2.0
+	var help_width := mini(350, frame_width - 16)
+	var footer_lines := menu_version_lines(help_width - 12, 1.25)
+	var help_y := top + 145
+	var footer_y := help_y + help_lines.size() * 11 + 2
+	var bottom := (footer_y + footer_lines.size() * 11 if not footer_lines.is_empty() else footer_y - 2)
+	Art.R(fb, center - help_width / 2.0, help_y - 3, help_width, bottom - help_y + 4, "#282840")
 	for i in help_lines.size():
-		text(help_lines[i], center, top + 144 + i * 10, "#fff5e2", 1, 1)
-	draw_menu_version(center, top + 149 + help_lines.size() * 10, frame_width - 16)
+		draw_menu_text(help_lines[i], center, help_y + i * 11, "#f8f8f8", 1.25)
+	draw_menu_version(footer_lines, center, footer_y, 1.25, 11)
 
-func menu_version_lines(available_width: int) -> Array[String]:
+func menu_version_lines(available_width: int, scale: float) -> Array[String]:
 	var lines: Array[String] = []
 	if build_version.is_empty():
 		return lines
@@ -2504,25 +2527,27 @@ func menu_version_lines(available_width: int) -> Array[String]:
 	var author := "@" + build_author
 	if build_author.is_empty():
 		lines.append(label)
-	elif PixelFont.width(label + " · " + author) + 1 <= available_width:
+	elif (PixelFont.width(label + " · " + author) + 1) * scale <= available_width:
 		lines.append(label + " · " + author)
 	else:
 		lines.append(label)
-		var max_chars := maxi(1, available_width / 6)
+		var max_chars := maxi(1, floori(available_width / (6.0 * scale)))
 		for start in range(0, author.length(), max_chars):
 			lines.append(author.substr(start, max_chars))
 	if not build_published.is_empty():
 		var published := "Publicado: " + build_published + " (Córdoba AR)"
-		if PixelFont.width(published) + 1 <= available_width:
+		if (PixelFont.width(published) + 1) * scale <= available_width:
 			lines.append(published)
 		else:
-			lines.append(build_published + " (Córdoba)")
+			var date_time := build_published.split(" - ", true, 1)
+			lines.append("Publicado: " + date_time[0])
+			if date_time.size() == 2:
+				lines.append(date_time[1] + " · Córdoba AR")
 	return lines
 
-func draw_menu_version(center: float, y: float, available_width: int) -> void:
-	var lines := menu_version_lines(available_width)
+func draw_menu_version(lines: Array[String], center: float, y: float, scale: float, line_gap: int) -> void:
 	for i in lines.size():
-		text(lines[i], center, y + i * 10, "#f6dfae", 1, 1)
+		draw_menu_text(lines[i], center, y + i * line_gap, "#f8f8f8", scale)
 
 func draw_phone_options(items: Array, center: float, top: float, width: int) -> void:
 	for i in items.size():
@@ -2543,9 +2568,13 @@ func draw_phone_main_menu() -> void:
 	var panel_x := frame_width * 0.72 if wide else center
 	var items := menu_items()
 	var panel_height := 10 + items.size() * 22
-	var footer_width := floori(logo_x * 2) - 14 if wide else frame_width - 16
-	var version_space := menu_version_lines(footer_width).size() * 10
-	var block_height := (89 + panel_height + 34 if tall else 58 + panel_height) + version_space
+	var footer_width := mini(floori(logo_x * 2) - 10, 250) if wide else width
+	var compact := not tall and not wide
+	var footer_scale := 1.25 if compact else 1.55
+	var line_gap := 11 if compact else 13
+	var footer_lines := menu_version_lines(footer_width - 10, footer_scale)
+	var version_space := footer_lines.size() * line_gap
+	var block_height := (89 + panel_height + 42 if tall else 58 + panel_height + 10) + version_space
 	var top := maxf(4, (frame_height - block_height) / 2.0)
 	var panel_y := (frame_height - panel_height) / 2.0 if wide else top + (89 if tall else 58)
 	var logo_y := panel_y - 6 if wide else top
@@ -2558,13 +2587,19 @@ func draw_phone_main_menu() -> void:
 		text("LA BELLOTA DE ÁMBAR", logo_x, logo_y + 44, "#f8e8c0", 1, 1)
 	draw_panel(panel_x - width / 2.0, panel_y, width, panel_height)
 	draw_phone_options(items, panel_x, panel_y + 8, width)
-	var footer_y := panel_y + panel_height + 8
-	if tall or wide:
-		var help_y := logo_y + 68 if wide else panel_y + panel_height + 10
-		text("A: SALTAR / ELEGIR", logo_x, help_y, "#f8f0ff", 1, 1)
-		text("B: CAJAS / VOLVER", logo_x, help_y + 12, "#f8f0ff", 1, 1)
-		footer_y = maxf(footer_y, help_y + 24)
-	draw_menu_version(logo_x if wide else center, footer_y, footer_width)
+	var footer_x := logo_x if wide else center
+	var footer_y := panel_y + panel_height + 10
+	var help_y := logo_y + 57 if wide else footer_y
+	if not compact and not footer_lines.is_empty():
+		help_y = minf(help_y, frame_height - 7 - footer_lines.size() * line_gap - 29)
+	if not compact:
+		footer_y = help_y + 29
+	if not footer_lines.is_empty() or not compact:
+		Art.R(fb, footer_x - footer_width / 2.0, help_y - 3, footer_width, footer_y - help_y + version_space + 4, "#282840")
+	if not compact:
+		draw_menu_text("A: SALTAR / ELEGIR", footer_x, help_y, "#f8f8f8", footer_scale)
+		draw_menu_text("B: CAJAS / VOLVER", footer_x, help_y + line_gap, "#f8f8f8", footer_scale)
+	draw_menu_version(footer_lines, footer_x, footer_y, footer_scale, line_gap)
 
 func draw_level_select() -> void:
 	var top := layout_offset.y
