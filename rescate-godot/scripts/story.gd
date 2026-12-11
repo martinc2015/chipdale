@@ -32,7 +32,7 @@ const CHAPTERS := [
 # what each guardian says before the fight, and the hero who answers
 const BOSS_TALK := [
 	[["mole", "¿Quién anda pisando MI jardín? ¡Fuera de aquí, enanos!"], ["nico", "Venimos por la Bellota de Ámbar. Apartate, Topo."]],
-	[["lizard", "Tic, tac, clic... ¡Me dieron cuerda para aplastarlos!"], ["lila", "Entonces veamos cuánto te dura la cuerda."]],
+	[["lizard", "¡Grrr! ¡Nadie cruza mi callejón!"], ["lila", "Entonces vas a tener que alcanzarnos."]],
 	[["robot", "OBJETIVO: DOS RATONES. ORDEN: ¡SALTAR ENCIMA!"], ["nico", "Error de cálculo, cacharro."]],
 	[["crow", "Todo lo que brilla es mío... ¡y ustedes brillan de miedo!"], ["lila", "Lo único que te vas a llevar es una caja por la cabeza."]],
 	[["rat", "Acá abajo mando yo. Nadie sale vivo de mis cloacas."], ["nico", "Nosotros sí. Pasando por arriba tuyo."]],
@@ -52,7 +52,7 @@ const ENDING := [
 	{"bg": "ending", "who": "lila", "text": "Ahora descansamos, Nico. Un rato. Hasta la próxima aventura."},
 ]
 
-const BOSS_NAMES := {"mole": "TOPO GRUÑÓN", "lizard": "LAGARTIJA DE LATA", "robot": "ROBOT SALTARÍN", "crow": "CUERVO LADRÓN",
+const BOSS_NAMES := {"mole": "TOPO GRUÑÓN", "lizard": "DINO DEL CALLEJÓN", "robot": "ROBOT SALTARÍN", "crow": "CUERVO LADRÓN",
 	"rat": "RATA DE TUBERÍA", "owl": "BÚHO BLINDADO", "yeti": "YETI DE NIEVE", "clock": "AUTÓMATA GUARDIÁN", "mad": "CIENTÍFICO LOCO", "baron": "BARÓN MAPACHE"}
 
 static func speaker_name(who: String) -> String:

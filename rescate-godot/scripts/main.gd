@@ -242,7 +242,7 @@ const MENU_BACK := [KEY_ESCAPE, KEY_X, KEY_BACKSPACE, "TouchBox", "Pad0Act", "Pa
 
 const BOSS_SPECS := [
 	{"name": "Topo Gruñón", "hp": 5, "phase": 1, "kind": "mole"},
-	{"name": "Lagartija de Lata", "hp": 6, "phase": 1, "kind": "lizard"},
+	{"name": "Dino del Callejón", "hp": 6, "phase": 1, "kind": "lizard"},
 	{"name": "Robot Saltarín", "hp": 6, "phase": 1, "kind": "robot"},
 	{"name": "Cuervo Ladrón", "hp": 7, "phase": 1, "kind": "crow"},
 	{"name": "Rata de Tubería", "hp": 7, "phase": 1, "kind": "rat"},

@@ -60,8 +60,8 @@ static func mole(f: int) -> Image:
 	return _img(g, pal)
 
 static func lizard(f: int) -> Image:
-	var pal := {"g": "#68c858", "G": "#2e8a3a", "m": "#a8b0c0", "M": "#687088", "r": "#d84830", "y": "#f8d040",
-		"w": "#ffffff", "k": "#101018", "h": "#b8f0a0"}
+	var pal := {"g": "#68c858", "G": "#2e8a3a", "w": "#ffffff", "k": "#101018",
+		"h": "#b8f0a0", "b": "#a6d875"}
 	var g := {}
 	# tail sweeping behind
 	for i in 9:
@@ -70,13 +70,11 @@ static func lizard(f: int) -> Image:
 	_d(g, 20, 25, 11, 8, "g", "G")
 	_d(g, 30, 17, 7, 6, "g", "G")                         # head
 	_r(g, 30, 20, 8, 3, "g")                              # jaw
-	_r(g, 14, 18, 12, 9, "m")                             # tin plate with rivets
-	_r(g, 14, 26, 12, 1, "M")
-	_r(g, 18, 9, 2, 9, "M")                               # wind-up key
-	_r(g, 14 - f, 6, 10 + f * 2, 3, "m")
+	_d(g, 24, 27, 6, 5, "b")                              # belly
+	_d(g, 26, 24 + f, 4, 2, "G")                          # short forearm
+	_d(g, 28, 24 + f, 2, 1, "g")
 	Art._outline(g)
 	_eye(g, 31, 14)
-	_px(g, [[15, 19], [24, 19], [15, 25], [24, 25]], "y")
 	_px(g, [[36, 21], [37, 21]], "k")
 	_px(g, [[34, 23], [35, 23], [36, 23]], "w")
 	_px(g, [[22, 30], [25, 32], [12, 23]], "h")
