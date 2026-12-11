@@ -1772,7 +1772,8 @@ func total_score() -> int:
 
 # ------------------------------------------------------------------ menus
 # Main-menu rows: vertical position of the first option.
-const MENU_OPTIONS_Y := 85.0
+const MENU_OPTIONS_Y := 69.0
+const TITLE_CRATE_TOP_INSET := 50
 
 func menu_items() -> Array:
 	var items := ["JUGAR", "NIVELES", "SONIDO: %s" % ("OFF" if synth.muted else "ON")]
@@ -2478,7 +2479,7 @@ func draw_options(items: Array, y: float, sel: int, main_menu := false) -> void:
 	for i in items.size():
 		var col := "#f8d858" if i == sel else "#f8f8f8"
 		var center := frame_width / 2.0
-		var row := y + i * 14
+		var row := y + i * (12 if main_menu else 14)
 		if main_menu:
 			draw_menu_text(items[i], center, row, col, 1.5)
 		else:
@@ -2495,13 +2496,13 @@ func draw_main_menu() -> void:
 	var top := layout_offset.y
 	var lift := sin(clock * 2.0) * 2.0 + top
 	for d in [[2, 2], [-1, 0], [1, 0], [0, -1], [0, 1]]:
-		text("RESCATE EN EL", frame_width / 2.0 + d[0], 20 + d[1] + lift, "#1c0c08", 2, 1)
-		text("BOSQUE", frame_width / 2.0 + d[0] * 2, 38 + d[1] * 2 + lift, "#1c0c08", 3, 1)
-	text("RESCATE EN EL", frame_width / 2.0, 20 + lift, "#f8c860", 2, 1)
-	text("BOSQUE", frame_width / 2.0, 38 + lift, "#f8a830", 3, 1)
-	Art.R(fb, frame_width / 2.0 - 90, 64 + lift, 180, 1, "#c89040")
-	text("LA BELLOTA DE ÁMBAR", frame_width / 2.0, 68 + lift, "#f8e8c0", 1, 1)
-	draw_panel(layout_offset.x + 112, top + 82, W - 224, 54)
+		text("RESCATE EN EL", frame_width / 2.0 + d[0], 8 + d[1] + lift, "#1c0c08", 2, 1)
+		text("BOSQUE", frame_width / 2.0 + d[0] * 2, 26 + d[1] * 2 + lift, "#1c0c08", 3, 1)
+	text("RESCATE EN EL", frame_width / 2.0, 8 + lift, "#f8c860", 2, 1)
+	text("BOSQUE", frame_width / 2.0, 26 + lift, "#f8a830", 3, 1)
+	Art.R(fb, frame_width / 2.0 - 90, 52 + lift, 180, 1, "#c89040")
+	text("LA BELLOTA DE ÁMBAR", frame_width / 2.0, 55 + lift, "#f8e8c0", 1, 1)
+	draw_panel(layout_offset.x + 112, top + 67, W - 224, 39)
 	draw_options(menu_items(), top + MENU_OPTIONS_Y, menu_sel, true)
 	var help_lines := ["MOVER: flechas o WASD", "SALTAR: Z o Espacio", "CAJA (agarrar/tirar): X, 1 o punto", "Abajo con caja: esconderse · ESC pausa"] if num_players == 1 else ["J1: WASD mover · F saltar · G,1,. caja", "J2: flechas mover · K saltar · L caja", "CAJA: agarrar/tirar · Abajo: esconderse", "ESC pausa · M sonido · Teclado o mando"]
 	if web_touch_enabled:
@@ -2512,13 +2513,13 @@ func draw_main_menu() -> void:
 	var help_width := mini(330, frame_width - 16)
 	var help_scale := 1.15
 	var footer_lines := menu_version_lines(help_width - 12, help_scale)
-	var help_y := top + 145
-	var footer_y := help_y + help_lines.size() * 11 + 2
-	var bottom := (footer_y + footer_lines.size() * 11 if not footer_lines.is_empty() else footer_y - 2)
+	var help_y := top + 114
+	var footer_y := help_y + help_lines.size() * 9 + 2
+	var bottom := (footer_y + footer_lines.size() * 9 if not footer_lines.is_empty() else footer_y - 2)
 	Art.R(fb, center - help_width / 2.0, help_y - 3, help_width, bottom - help_y + 4, "#282840")
 	for i in help_lines.size():
-		draw_menu_text(help_lines[i], center, help_y + i * 11, "#f8f8f8", help_scale, false)
-	draw_menu_version(footer_lines, center, footer_y, help_scale, 11)
+		draw_menu_text(help_lines[i], center, help_y + i * 9, "#f8f8f8", help_scale, false)
+	draw_menu_version(footer_lines, center, footer_y, help_scale, 9)
 
 func menu_version_lines(available_width: int, scale: float) -> Array[String]:
 	var lines: Array[String] = []
@@ -2550,57 +2551,66 @@ func draw_menu_version(lines: Array[String], center: float, y: float, scale: flo
 	for i in lines.size():
 		draw_menu_text(lines[i], center, y + i * line_gap, "#f8f8f8", scale, false)
 
-func draw_phone_options(items: Array, center: float, top: float, width: int) -> void:
+func draw_phone_options(items: Array, center: float, top: float, width: int, step := 22) -> void:
 	for i in items.size():
-		var y := top + i * 22
+		var y := top + i * step
 		var label: String = items[i]
+		var col := "#ffe090" if i == menu_sel else "#ffffff"
 		if i == menu_sel:
-			Art.R(fb, center - width / 2.0 + 5, y - 3, width - 10, 20, "#48326a")
-		text(label, center, y, "#ffe090" if i == menu_sel else "#ffffff", 2, 1)
+			Art.R(fb, center - width / 2.0 + 5, y - (3 if step == 22 else 2), width - 10, step - 2, "#48326a")
+		if step < 22:
+			draw_menu_text(label, center, y, col, 1.5)
+		else:
+			text(label, center, y, col, 2, 1)
 
 func draw_phone_main_menu() -> void:
 	var wide := frame_width >= 440 and frame_height < 226
-	var tall := frame_height >= 226
 	var width := mini(frame_width - 16, 256)
 	if wide:
 		width = mini(width, floori(frame_width * 0.52))
 	var center := frame_width / 2.0
 	var logo_x := frame_width * 0.24 if wide else center
 	var panel_x := frame_width * 0.72 if wide else center
-	var items := menu_items()
-	var panel_height := 10 + items.size() * 22
 	var footer_width := mini(floori(logo_x * 2) - 10, 250) if wide else width
-	var compact := not tall and not wide
-	var footer_scale := 1.15 if compact else 1.4
-	var line_gap := 11 if compact else 13
-	var footer_lines := menu_version_lines(footer_width - 10, footer_scale)
-	var version_space := footer_lines.size() * line_gap
-	var block_height := (89 + panel_height + 42 if tall else 58 + panel_height + 10) + version_space
-	var top := maxf(4, (frame_height - block_height) / 2.0)
-	var panel_y := (frame_height - panel_height) / 2.0 if wide else top + (89 if tall else 58)
-	var logo_y := panel_y - 6 if wide else top
+	var available_bottom := frame_height - TITLE_CRATE_TOP_INSET - 3
+	var items := menu_items()
+	var tall := frame_height >= 310
+	var stacked_compact := not tall and not wide
+	var help_scale := 1.15 if stacked_compact else 1.4
+	var line_gap := 9 if stacked_compact else 12
+	var footer_lines := menu_version_lines(footer_width - 10, help_scale)
+	var footer_height := footer_lines.size() * line_gap
+	var option_step := 14 if stacked_compact else 22
+	var panel_height := (4 if stacked_compact else 10) + items.size() * option_step
+	var title_height := 77 if tall else 46
+	var help_height := 0 if stacked_compact else line_gap * 2 + 2
+	var block_height := title_height + panel_height + 8 + help_height + footer_height
+	var top := maxf(2, (available_bottom - block_height) / 2.0)
+	var panel_y := top + title_height
+	var logo_y := top
+	if wide:
+		logo_y = maxf(3, (available_bottom - 53 - help_height - footer_height) / 2.0)
+		panel_y = (available_bottom - panel_height) / 2.0
 	text("RESCATE EN EL", logo_x, logo_y, "#f8c860", 2, 1)
-	text("BOSQUE", logo_x, logo_y + 19, "#f8a830", 3, 1)
+	text("BOSQUE", logo_x, logo_y + (15 if stacked_compact else 19), "#f8a830", 2 if stacked_compact else 3, 1)
 	if tall:
-		text("LA BELLOTA", logo_x, logo_y + 51, "#f8e8c0", 2, 1)
-		text("DE ÁMBAR", logo_x, logo_y + 68, "#f8e8c0", 2, 1)
+		text("LA BELLOTA", logo_x, logo_y + 46, "#f8e8c0", 2, 1)
+		text("DE ÁMBAR", logo_x, logo_y + 61, "#f8e8c0", 2, 1)
 	else:
-		text("LA BELLOTA DE ÁMBAR", logo_x, logo_y + 44, "#f8e8c0", 1, 1)
+		text("LA BELLOTA DE ÁMBAR", logo_x, logo_y + (32 if stacked_compact else 42), "#f8e8c0", 1, 1)
 	draw_panel(panel_x - width / 2.0, panel_y, width, panel_height)
-	draw_phone_options(items, panel_x, panel_y + 8, width)
-	var footer_x := logo_x if wide else center
-	var footer_y := panel_y + panel_height + 10
-	var help_y := logo_y + 57 if wide else footer_y
-	if not compact and not footer_lines.is_empty():
-		help_y = minf(help_y, frame_height - 7 - footer_lines.size() * line_gap - 29)
-	if not compact:
-		footer_y = help_y + 29
-	if not footer_lines.is_empty() or not compact:
-		Art.R(fb, footer_x - footer_width / 2.0, help_y - 3, footer_width, footer_y - help_y + version_space + 4, "#282840")
-	if not compact:
-		draw_menu_text("A: SALTAR / ELEGIR", footer_x, help_y, "#f8f8f8", footer_scale, false)
-		draw_menu_text("B: CAJAS / VOLVER", footer_x, help_y + line_gap, "#f8f8f8", footer_scale, false)
-	draw_menu_version(footer_lines, footer_x, footer_y, footer_scale, line_gap)
+	draw_phone_options(items, panel_x, panel_y + (3 if stacked_compact else 8), width, option_step)
+	var help_y := logo_y + 53 if wide else panel_y + panel_height + (4 if stacked_compact else 8)
+	if stacked_compact:
+		# Tight screen: keep the metadata separate from the crate and both sprites.
+		help_y = minf(help_y, available_bottom - footer_height)
+	var footer_y := help_y + help_height
+	if not footer_lines.is_empty() or not stacked_compact:
+		Art.R(fb, logo_x - footer_width / 2.0, help_y - 2, footer_width, help_height + footer_height + 3, "#282840")
+	if not stacked_compact:
+		draw_menu_text("A: SALTAR / ELEGIR", logo_x, help_y, "#f8f8f8", help_scale, false)
+		draw_menu_text("B: CAJAS / VOLVER", logo_x, help_y + line_gap, "#f8f8f8", help_scale, false)
+	draw_menu_version(footer_lines, logo_x, footer_y, help_scale, line_gap)
 
 func draw_level_select() -> void:
 	var top := layout_offset.y
@@ -2741,5 +2751,5 @@ func render_menu_background() -> void:
 	var f := int(clock * 12) % 4 + 1
 	Art.R(fb, 0, frame_height - 12, frame_width, 12, "#06040e")
 	fb.blend_rect(S["hero_holdrun%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx + 26, frame_height - 36))
-	fb.blend_rect(S["crate"], Rect2i(0, 0, 16, 16), Vector2i(hx + 30, frame_height - 50))
+	fb.blend_rect(S["crate"], Rect2i(0, 0, 16, 16), Vector2i(hx + 30, frame_height - TITLE_CRATE_TOP_INSET))
 	fb.blend_rect(S["hero2_run%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx, frame_height - 36))
