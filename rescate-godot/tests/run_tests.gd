@@ -478,7 +478,7 @@ func _key_event(code: int, pressed: bool) -> InputEventKey:
 	ev.pressed = pressed
 	return ev
 
-# the game always opens in 1 player; 2 players is a choice on the title screen that is not remembered
+# The game starts with one player; player count is not stored in the save.
 func player_count_checks() -> void:
 	var f := FileAccess.open(TEST_SAVE, FileAccess.WRITE)
 	f.store_string('{"unlocked": 3, "players": 2, "muted": false}')
@@ -488,11 +488,21 @@ func player_count_checks() -> void:
 	check("an old save with 2 players still opens in 1 player", m.num_players == 1, str(m.num_players))
 	m.go_menu()
 	frames(2)
-	check("title menu shows COOPERATIVO: OFF by default", m.menu_items()[1] == "COOPERATIVO: OFF", str(m.menu_items()))
-	m.menu_sel = 1
+	check("title menu omits the cooperative option", m.menu_items() == ["JUGAR", "NIVELES", "SONIDO: ON", "SALIR DEL JUEGO"], str(m.menu_items()))
+	m.menu_sel = 0
+	tap(KEY_DOWN)
+	check("keyboard skips directly from JUGAR to NIVELES", m.menu_sel == 1 and m.menu_items()[m.menu_sel] == "NIVELES", str(m.menu_items()))
 	tap(KEY_ENTER)
-	check("title menu switches to 2 players", m.num_players == 2 and m.menu_items()[1] == "COOPERATIVO: ON", str(m.menu_items()))
+	check("NIVELES opens without changing player count", m.state == "levelselect" and m.num_players == 1, "state %s, players %d" % [m.state, m.num_players])
+	m.go_menu()
+	tap(KEY_DOWN)
+	tap(KEY_DOWN)
+	tap(KEY_RIGHT)
+	check("SONIDO stays selectable and toggles sound", m.menu_sel == 2 and m.synth.muted, str(m.menu_items()))
+	tap(KEY_RIGHT)
+	m.num_players = 2
 	m.write_save()
+	m.num_players = 1
 	check("2 players is not written to the save", not FileAccess.get_file_as_string(TEST_SAVE).contains("players"), FileAccess.get_file_as_string(TEST_SAVE))
 	check("the player's own save file is not touched by tests", m.save_path == TEST_SAVE)
 

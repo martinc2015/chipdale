@@ -1739,7 +1739,7 @@ func total_score() -> int:
 const MENU_OPTIONS_Y := 85.0
 
 func menu_items() -> Array:
-	var items := ["JUGAR", "COOPERATIVO: %s" % ("ON" if num_players == 2 else "OFF"), "NIVELES", "SONIDO: %s" % ("OFF" if synth.muted else "ON")]
+	var items := ["JUGAR", "NIVELES", "SONIDO: %s" % ("OFF" if synth.muted else "ON")]
 	# browsers have no window to quit from: the web build omits the exit row
 	if not OS.has_feature("web"):
 		items.append("SALIR DEL JUEGO")
@@ -1755,7 +1755,7 @@ func update_menu() -> void:
 	var items := menu_items()
 	menu_nav(items.size())
 	var toggle_side := pressed(MENU_LEFT) or pressed(MENU_RIGHT)
-	if pressed(MENU_OK) or (toggle_side and menu_sel in [1, 3]):
+	if pressed(MENU_OK) or (toggle_side and menu_sel == 2):
 		synth.play("select")
 		menu_activate()
 
@@ -1766,12 +1766,10 @@ func menu_activate() -> void:
 			synth.play_music("story")
 			start_story(Story.INTRO, func(): start_level(0, false))
 		1:
-			num_players = 2 if num_players == 1 else 1
-		2:
 			state = "levelselect"
 			menu_sel = 0
-		3: toggle_mute()
-		4: quit_game()
+		2: toggle_mute()
+		3: quit_game()
 
 func quit_game() -> void:
 	get_tree().quit()
@@ -2412,7 +2410,7 @@ func draw_main_menu() -> void:
 	text("BOSQUE", frame_width / 2.0, 38 + lift, "#f8a830", 3, 1)
 	Art.R(fb, frame_width / 2.0 - 90, 64 + lift, 180, 1, "#c89040")
 	text("LA BELLOTA DE ÁMBAR", frame_width / 2.0, 68 + lift, "#f8e8c0", 1, 1)
-	draw_panel(layout_offset.x + 112, top + 82, W - 224, 68)
+	draw_panel(layout_offset.x + 112, top + 82, W - 224, 54)
 	draw_options(menu_items(), top + MENU_OPTIONS_Y, menu_sel)
 	var help_lines := ["MOVER: flechas o WASD", "SALTAR: Z o Espacio", "CAJA (agarrar/tirar): X, 1 o punto", "Abajo con caja: esconderse · ESC pausa"] if num_players == 1 else ["J1: WASD mover · F saltar · G,1,. caja", "J2: flechas mover · K saltar · L caja", "CAJA: agarrar/tirar · Abajo: esconderse", "ESC pausa · M sonido · Teclado o mando"]
 	if web_touch_enabled:
@@ -2420,7 +2418,7 @@ func draw_main_menu() -> void:
 		if num_players == 2:
 			help_lines.append("MANDO TACTIL: J1   J2: teclado o mando")
 	for i in help_lines.size():
-		PixelFont.draw_mini(fb, help_lines[i], int(frame_width / 2.0), top + 158 + i * 9, Art.C("#c8c8d8" if i < 3 else "#a8a8b8"), 1)
+		PixelFont.draw_mini(fb, help_lines[i], int(frame_width / 2.0), top + 144 + i * 9, Art.C("#c8c8d8" if i < 3 else "#a8a8b8"), 1)
 
 func draw_phone_options(items: Array, center: float, top: float, width: int) -> void:
 	for i in items.size():
