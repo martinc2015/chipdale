@@ -57,6 +57,22 @@ func run() -> void:
 	frames(5)
 	shot("00-menu")
 	check("menu shows", m.state == "menu")
+	# The release footer sticks to the actual canvas bottom, not the menu panel.
+	m.build_version = "1.019"
+	m.build_published = "11/12/2026 - 20:10 hs"
+	m.build_author = "martinc2015"
+	for width in [224, 384, 480]:
+		m.frame_width = width
+		var footer: Array[String] = m.main_menu_footer_lines()
+		check("title footer fits width %d with date and author" % width,
+			footer.size() >= 2 and footer[0].contains("1.019") and " ".join(footer).contains("@martinc2015")
+			and " ".join(footer).contains("20:10") and footer.all(func(line): return PixelFont.width(line) + 1 <= width - 12))
+		check("title reserves footer room below the characters at width %d" % width,
+			m.title_ground_y() == m.frame_height - m.main_menu_footer_height())
+	m.frame_width = m.W
+	m.build_version = ""
+	m.build_published = ""
+	m.build_author = ""
 	var missing_vest: Array = []
 	for sprite in m.S:
 		if not sprite.begins_with("hero_") and not sprite.begins_with("hero2_"):

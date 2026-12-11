@@ -1821,6 +1821,8 @@ func total_score() -> int:
 # Main-menu rows: vertical position of the first option.
 const MENU_OPTIONS_Y := 69.0
 const TITLE_CRATE_TOP_INSET := 50
+const TITLE_GROUND_HEIGHT := 12
+const MENU_FOOTER_LINE_GAP := 9
 
 func menu_items() -> Array:
 	var items := ["JUGAR", "NIVELES", "SONIDO: %s" % ("OFF" if synth.muted else "ON")]
@@ -2556,22 +2558,23 @@ func draw_main_menu() -> void:
 	text("LA BELLOTA DE ÁMBAR", frame_width / 2.0, 55 + lift, "#f8e8c0", 1, 1)
 	draw_panel(layout_offset.x + 112, top + 67, W - 224, 39)
 	draw_options(menu_items(), top + MENU_OPTIONS_Y, menu_sel, true)
-	var help_lines := ["MOVER: flechas o WASD", "SALTAR: Z o Espacio", "CAJA (agarrar/tirar): X, 1 o punto", "Abajo con caja: esconderse · ESC pausa"] if num_players == 1 else ["J1: WASD mover · F saltar · G,1,. caja", "J2: flechas mover · K saltar · L caja", "CAJA: agarrar/tirar · Abajo: esconderse", "ESC pausa · M sonido · Teclado o mando"]
-	if web_touch_enabled:
-		help_lines = ["CRUCETA: mover", "A: saltar   B: agarrar o lanzar caja", "Abajo con caja: esconderse   II: pausa"]
-		if num_players == 2:
-			help_lines.append("MANDO TACTIL: J1   J2: teclado o mando")
-	var center := frame_width / 2.0
-	var help_width := mini(330, frame_width - 16)
-	var help_scale := 1.15
-	var footer_lines := menu_version_lines(help_width - 12, help_scale)
-	var help_y := top + 114
-	var footer_y := help_y + help_lines.size() * 9 + 2
-	var bottom := (footer_y + footer_lines.size() * 9 if not footer_lines.is_empty() else footer_y - 2)
-	Art.R(fb, center - help_width / 2.0, help_y - 3, help_width, bottom - help_y + 4, "#282840")
-	for i in help_lines.size():
-		draw_menu_text(help_lines[i], center, help_y + i * 9, "#f8f8f8", help_scale, false)
-	draw_menu_version(footer_lines, center, footer_y, help_scale, 9)
+	draw_main_menu_footer()
+
+func main_menu_footer_lines() -> Array[String]:
+	return menu_version_lines(mini(360, frame_width - 12), 1.0)
+
+func main_menu_footer_height() -> int:
+	var lines := main_menu_footer_lines()
+	return 0 if lines.is_empty() else lines.size() * MENU_FOOTER_LINE_GAP + 5
+
+func title_ground_y() -> int:
+	var footer_height := main_menu_footer_height() if state == "menu" else 0
+	return frame_height - maxi(TITLE_GROUND_HEIGHT, footer_height)
+
+func draw_main_menu_footer() -> void:
+	var lines := main_menu_footer_lines()
+	if not lines.is_empty():
+		draw_menu_version(lines, frame_width / 2.0, frame_height - main_menu_footer_height() + 3, 1.0, MENU_FOOTER_LINE_GAP)
 
 func menu_version_lines(available_width: int, scale: float) -> Array[String]:
 	var lines: Array[String] = []
@@ -2623,25 +2626,19 @@ func draw_phone_main_menu() -> void:
 	var center := frame_width / 2.0
 	var logo_x := frame_width * 0.24 if wide else center
 	var panel_x := frame_width * 0.72 if wide else center
-	var footer_width := mini(floori(logo_x * 2) - 10, 250) if wide else width
-	var available_bottom := frame_height - TITLE_CRATE_TOP_INSET - 3
+	var available_bottom := title_ground_y() - (TITLE_CRATE_TOP_INSET - TITLE_GROUND_HEIGHT) - 3
 	var items := menu_items()
 	var tall := frame_height >= 310
 	var stacked_compact := not tall and not wide
-	var help_scale := 1.15 if stacked_compact else 1.4
-	var line_gap := 9 if stacked_compact else 12
-	var footer_lines := menu_version_lines(footer_width - 10, help_scale)
-	var footer_height := footer_lines.size() * line_gap
 	var option_step := 14 if stacked_compact else 22
 	var panel_height := (4 if stacked_compact else 10) + items.size() * option_step
 	var title_height := 77 if tall else 46
-	var help_height := 0 if stacked_compact else line_gap * 2 + 2
-	var block_height := title_height + panel_height + 8 + help_height + footer_height
+	var block_height := title_height + panel_height
 	var top := maxf(2, (available_bottom - block_height) / 2.0)
 	var panel_y := top + title_height
 	var logo_y := top
 	if wide:
-		logo_y = maxf(3, (available_bottom - 53 - help_height - footer_height) / 2.0)
+		logo_y = maxf(3, (available_bottom - 53) / 2.0)
 		panel_y = (available_bottom - panel_height) / 2.0
 	text("RESCATE EN EL", logo_x, logo_y, "#f8c860", 2, 1)
 	text("BOSQUE", logo_x, logo_y + (15 if stacked_compact else 19), "#f8a830", 2 if stacked_compact else 3, 1)
@@ -2652,17 +2649,7 @@ func draw_phone_main_menu() -> void:
 		text("LA BELLOTA DE ÁMBAR", logo_x, logo_y + (32 if stacked_compact else 42), "#f8e8c0", 1, 1)
 	draw_panel(panel_x - width / 2.0, panel_y, width, panel_height)
 	draw_phone_options(items, panel_x, panel_y + (3 if stacked_compact else 8), width, option_step)
-	var help_y := logo_y + 53 if wide else panel_y + panel_height + (4 if stacked_compact else 8)
-	if stacked_compact:
-		# Tight screen: keep the metadata separate from the crate and both sprites.
-		help_y = minf(help_y, available_bottom - footer_height)
-	var footer_y := help_y + help_height
-	if not footer_lines.is_empty() or not stacked_compact:
-		Art.R(fb, logo_x - footer_width / 2.0, help_y - 2, footer_width, help_height + footer_height + 3, "#282840")
-	if not stacked_compact:
-		draw_menu_text("A: SALTAR / ELEGIR", logo_x, help_y, "#f8f8f8", help_scale, false)
-		draw_menu_text("B: CAJAS / VOLVER", logo_x, help_y + line_gap, "#f8f8f8", help_scale, false)
-	draw_menu_version(footer_lines, logo_x, footer_y, help_scale, line_gap)
+	draw_main_menu_footer()
 
 func draw_level_select() -> void:
 	var top := layout_offset.y
@@ -2801,7 +2788,8 @@ func render_menu_background() -> void:
 	# the two heroes running along the bottom with a crate
 	var hx := int(fmod(clock * 60, frame_width + 80)) - 50
 	var f := int(clock * 12) % 4 + 1
-	Art.R(fb, 0, frame_height - 12, frame_width, 12, "#06040e")
-	fb.blend_rect(S["hero_holdrun%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx + 26, frame_height - 36))
-	fb.blend_rect(S["crate"], Rect2i(0, 0, 16, 16), Vector2i(hx + 30, frame_height - TITLE_CRATE_TOP_INSET))
-	fb.blend_rect(S["hero2_run%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx, frame_height - 36))
+	var ground := title_ground_y()
+	Art.R(fb, 0, ground, frame_width, frame_height - ground, "#06040e")
+	fb.blend_rect(S["hero_holdrun%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx + 26, ground - 24))
+	fb.blend_rect(S["crate"], Rect2i(0, 0, 16, 16), Vector2i(hx + 30, ground - (TITLE_CRATE_TOP_INSET - TITLE_GROUND_HEIGHT)))
+	fb.blend_rect(S["hero2_run%d_r" % f], Rect2i(0, 0, 24, 24), Vector2i(hx, ground - 24))
