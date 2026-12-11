@@ -2491,19 +2491,38 @@ func draw_main_menu() -> void:
 		help_lines = ["CRUCETA: mover", "A: saltar   B: agarrar o lanzar caja", "Abajo con caja: esconderse   II: pausa"]
 		if num_players == 2:
 			help_lines.append("MANDO TACTIL: J1   J2: teclado o mando")
+	var center := frame_width / 2.0
 	for i in help_lines.size():
-		PixelFont.draw_mini(fb, help_lines[i], int(frame_width / 2.0), top + 144 + i * 9, Art.C("#c8c8d8" if i < 3 else "#a8a8b8"), 1)
-	draw_menu_version(frame_width / 2.0, top + 149 + help_lines.size() * 9)
+		text(help_lines[i], center, top + 144 + i * 10, "#fff5e2", 1, 1)
+	draw_menu_version(center, top + 149 + help_lines.size() * 10, frame_width - 16)
 
-func draw_menu_version(center: float, y: float) -> void:
+func menu_version_lines(available_width: int) -> Array[String]:
+	var lines: Array[String] = []
 	if build_version.is_empty():
-		return
+		return lines
 	var label := "VER: " + build_version
-	if not build_author.is_empty():
-		label += " · @" + build_author
-	PixelFont.draw_mini(fb, label, roundi(center), roundi(y), Art.C("#e4d7b7"))
+	var author := "@" + build_author
+	if build_author.is_empty():
+		lines.append(label)
+	elif PixelFont.width(label + " · " + author) + 1 <= available_width:
+		lines.append(label + " · " + author)
+	else:
+		lines.append(label)
+		var max_chars := maxi(1, available_width / 6)
+		for start in range(0, author.length(), max_chars):
+			lines.append(author.substr(start, max_chars))
 	if not build_published.is_empty():
-		PixelFont.draw_mini(fb, "Publicado: " + build_published + " (Córdoba AR)", roundi(center), roundi(y) + 8, Art.C("#d0c4aa"))
+		var published := "Publicado: " + build_published + " (Córdoba AR)"
+		if PixelFont.width(published) + 1 <= available_width:
+			lines.append(published)
+		else:
+			lines.append(build_published + " (Córdoba)")
+	return lines
+
+func draw_menu_version(center: float, y: float, available_width: int) -> void:
+	var lines := menu_version_lines(available_width)
+	for i in lines.size():
+		text(lines[i], center, y + i * 10, "#f6dfae", 1, 1)
 
 func draw_phone_options(items: Array, center: float, top: float, width: int) -> void:
 	for i in items.size():
@@ -2524,7 +2543,8 @@ func draw_phone_main_menu() -> void:
 	var panel_x := frame_width * 0.72 if wide else center
 	var items := menu_items()
 	var panel_height := 10 + items.size() * 22
-	var version_space := (10 if build_published.is_empty() else 18) if not build_version.is_empty() else 0
+	var footer_width := floori(logo_x * 2) - 14 if wide else frame_width - 16
+	var version_space := menu_version_lines(footer_width).size() * 10
 	var block_height := (89 + panel_height + 34 if tall else 58 + panel_height) + version_space
 	var top := maxf(4, (frame_height - block_height) / 2.0)
 	var panel_y := (frame_height - panel_height) / 2.0 if wide else top + (89 if tall else 58)
@@ -2544,7 +2564,7 @@ func draw_phone_main_menu() -> void:
 		text("A: SALTAR / ELEGIR", logo_x, help_y, "#f8f0ff", 1, 1)
 		text("B: CAJAS / VOLVER", logo_x, help_y + 12, "#f8f0ff", 1, 1)
 		footer_y = maxf(footer_y, help_y + 24)
-	draw_menu_version(logo_x if wide else center, footer_y)
+	draw_menu_version(logo_x if wide else center, footer_y, footer_width)
 
 func draw_level_select() -> void:
 	var top := layout_offset.y
