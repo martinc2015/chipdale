@@ -203,6 +203,7 @@ var keys := {}
 var just := {}
 var web_touch_enabled := false
 var web_phone_view := false
+var build_version := ""
 var phone_view_active := false
 var web_touch_callback: JavaScriptObject
 var render_pending := false
@@ -274,6 +275,9 @@ func _ready() -> void:
 	var browser: JavaScriptObject
 	if OS.has_feature("web"):
 		browser = JavaScriptBridge.get_interface("window")
+		var stamped_version = browser.chipdaleBuildVersion
+		if stamped_version is String:
+			build_version = stamped_version
 		web_touch_enabled = browser.chipdaleTouchEnabled == true
 		web_phone_view = browser.chipdalePhoneView == true
 		phone_view_active = web_phone_view
@@ -2013,7 +2017,10 @@ func render() -> void:
 		render_menu_background()
 	ox = 0; oy = 0
 	match state:
-		"menu": draw_main_menu()
+		"menu":
+			draw_main_menu()
+			if build_version != "":
+				text("VER: " + build_version, frame_width - 6, 5, "#e4d7b7", 1, 2)
 		"levelselect": draw_level_select()
 		"intro": draw_intro()
 		"story": draw_story(show_level)

@@ -7,8 +7,7 @@ El arte, la música y los efectos se generan por código. La web móvil usa una 
 ## Jugar en la web
 
 El export Web completo de Godot (`index.html` + `index.wasm` + `index.pck` + `index.js` y assets,
-con rutas relativas) vive en la **raíz del repo**. Con **GitHub Pages** activado desde la rama
-`main` (origen: raíz del repo), el juego queda en
+con rutas relativas) vive en la **raíz del repo**. El juego se publica con **GitHub Pages** en
 **https://martinc2015.github.io/chipdale/**.
 También anda con cualquier servidor estático, por ejemplo localmente desde la raíz del repo:
 
@@ -17,6 +16,23 @@ python -m http.server 8060 --bind 127.0.0.1
 ```
 
 y abrí `http://127.0.0.1:8060`.
+
+## Versionado web
+
+El workflow `Versionar y publicar web` prepara el export al recibir un push a `main`.
+La versión arranca en **1.000** en el commit que introduce el workflow y suma **0.001**
+por cada commit posterior incorporado al historial de `main`. Si un push incorpora
+varios commits, la versión avanza por todos ellos. Reejecutar el mismo commit no suma versión.
+
+El menú web muestra la versión de la copia desplegada. La hora de Córdoba se
+guarda en los metadatos de ese HTML. No se modifica el HTML del repositorio
+ni se crean commits automáticos; un export local sin estampar no muestra versión.
+
+Para activarlo en GitHub: **Settings → Pages → Build and deployment → Source → GitHub Actions**.
+Si el primer push se hizo antes de cambiar el origen, ejecutá el workflow
+manualmente desde **Actions** en `main`.
+
+Pruebas del estampado: `python3 -B -m unittest discover -s scripts -p 'test_*.py'`.
 
 ## Jugar en Windows
 
