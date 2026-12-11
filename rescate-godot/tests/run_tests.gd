@@ -910,7 +910,7 @@ func audit_fix_checks() -> void:
 	var chase_ok: bool = b.state == "chase" and b.state_t > 1.5
 	for j in 7:
 		m.update_boss(g, m.DT)
-	chase_ok = chase_ok and b.vx > 90
+	chase_ok = chase_ok and b.vx >= m.CROW_CHASE_SPEED * 0.9
 	p.x = b.x - 58.0
 	for j in 15:
 		m.update_boss(g, m.DT)
