@@ -2464,12 +2464,12 @@ func draw_panel(x: float, y: float, w: float, h: float) -> void:
 	Art.R(fb, x, y, w, h, "#282840")
 
 # Use the menu's own glyphs and shadow at intermediate sizes, with no blurred pixels.
-func draw_menu_text(label: String, center: float, y: float, col: String, scale: float) -> void:
-	var key := [label, col, scale]
+func draw_menu_text(label: String, center: float, y: float, col: String, scale: float, shadow := true) -> void:
+	var key := [label, col, scale, shadow]
 	var sprite: Image = menu_text_cache.get(key)
 	if sprite == null:
 		sprite = Image.create_empty(PixelFont.width(label) + 1, 11, false, Image.FORMAT_RGBA8)
-		PixelFont.draw(sprite, label, 0, 3, Art.C(col), 1, 0, Color.BLACK)
+		PixelFont.draw(sprite, label, 0, 3, Art.C(col), 1, 0, Color.BLACK if shadow else Color.TRANSPARENT)
 		sprite.resize(roundi(sprite.get_width() * scale), roundi(sprite.get_height() * scale), Image.INTERPOLATE_NEAREST)
 		menu_text_cache[key] = sprite
 	fb.blend_rect(sprite, Rect2i(Vector2i.ZERO, sprite.get_size()), Vector2i(roundi(center - sprite.get_width() / 2.0), roundi(y - 3.0 * scale)))
@@ -2509,15 +2509,16 @@ func draw_main_menu() -> void:
 		if num_players == 2:
 			help_lines.append("MANDO TACTIL: J1   J2: teclado o mando")
 	var center := frame_width / 2.0
-	var help_width := mini(350, frame_width - 16)
-	var footer_lines := menu_version_lines(help_width - 12, 1.25)
+	var help_width := mini(330, frame_width - 16)
+	var help_scale := 1.15
+	var footer_lines := menu_version_lines(help_width - 12, help_scale)
 	var help_y := top + 145
 	var footer_y := help_y + help_lines.size() * 11 + 2
 	var bottom := (footer_y + footer_lines.size() * 11 if not footer_lines.is_empty() else footer_y - 2)
 	Art.R(fb, center - help_width / 2.0, help_y - 3, help_width, bottom - help_y + 4, "#282840")
 	for i in help_lines.size():
-		draw_menu_text(help_lines[i], center, help_y + i * 11, "#f8f8f8", 1.25)
-	draw_menu_version(footer_lines, center, footer_y, 1.25, 11)
+		draw_menu_text(help_lines[i], center, help_y + i * 11, "#f8f8f8", help_scale, false)
+	draw_menu_version(footer_lines, center, footer_y, help_scale, 11)
 
 func menu_version_lines(available_width: int, scale: float) -> Array[String]:
 	var lines: Array[String] = []
@@ -2547,7 +2548,7 @@ func menu_version_lines(available_width: int, scale: float) -> Array[String]:
 
 func draw_menu_version(lines: Array[String], center: float, y: float, scale: float, line_gap: int) -> void:
 	for i in lines.size():
-		draw_menu_text(lines[i], center, y + i * line_gap, "#f8f8f8", scale)
+		draw_menu_text(lines[i], center, y + i * line_gap, "#f8f8f8", scale, false)
 
 func draw_phone_options(items: Array, center: float, top: float, width: int) -> void:
 	for i in items.size():
@@ -2570,7 +2571,7 @@ func draw_phone_main_menu() -> void:
 	var panel_height := 10 + items.size() * 22
 	var footer_width := mini(floori(logo_x * 2) - 10, 250) if wide else width
 	var compact := not tall and not wide
-	var footer_scale := 1.25 if compact else 1.55
+	var footer_scale := 1.15 if compact else 1.4
 	var line_gap := 11 if compact else 13
 	var footer_lines := menu_version_lines(footer_width - 10, footer_scale)
 	var version_space := footer_lines.size() * line_gap
@@ -2597,8 +2598,8 @@ func draw_phone_main_menu() -> void:
 	if not footer_lines.is_empty() or not compact:
 		Art.R(fb, footer_x - footer_width / 2.0, help_y - 3, footer_width, footer_y - help_y + version_space + 4, "#282840")
 	if not compact:
-		draw_menu_text("A: SALTAR / ELEGIR", footer_x, help_y, "#f8f8f8", footer_scale)
-		draw_menu_text("B: CAJAS / VOLVER", footer_x, help_y + line_gap, "#f8f8f8", footer_scale)
+		draw_menu_text("A: SALTAR / ELEGIR", footer_x, help_y, "#f8f8f8", footer_scale, false)
+		draw_menu_text("B: CAJAS / VOLVER", footer_x, help_y + line_gap, "#f8f8f8", footer_scale, false)
 	draw_menu_version(footer_lines, footer_x, footer_y, footer_scale, line_gap)
 
 func draw_level_select() -> void:
