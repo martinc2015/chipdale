@@ -222,6 +222,7 @@ static func _theme_set(theme: String) -> Dictionary:
 			"city": set = _city()
 			"factory": set = _factory()
 			"mountain": set = _mountain()
+			"volcano": set = _volcano()
 			_: set = _fortress()
 		_prepare(set, theme)
 		_sets[theme] = set
@@ -552,6 +553,43 @@ static func _mountain() -> Dictionary:
 		"near": {"img": near, "f": 0.66, "y": H - 40},
 	}
 
+static func _volcano() -> Dictionary:
+	var far := _layer(150)
+	var ridge := PackedFloat32Array()
+	ridge.resize(LW)
+	for x in LW:
+		ridge[x] = 68.0 + _wave(x, [[31, 3, 0.2], [15, 9, 1.4], [5, 23, 2.3]])
+	_ridge(far, ridge, [C("#321826"), C("#49212a"), C("#692a2b"), C("#85332a"), C("#ae4930")], 8, 15)
+	for k in 3:
+		var cx := 100.0 + k * 260
+		for step in 7:
+			var width := 124 - step * 16
+			_rect(far, cx - width / 2.0, 145 - step * 12, width, 14, C("#271924"))
+		_rect(far, cx - 28, 69, 56, 3, C("#e36532"))
+		_rect(far, cx - 17, 72, 5, 53, C("#ab3929"))
+		_rect(far, cx + 8, 72, 4, 46, C("#c14a2b"))
+	var mid := _layer(100)
+	_rect(mid, 0, 75, LW, 25, C("#271a25"))
+	_rect(mid, 0, 75, LW, 3, C("#d4532c"))
+	for x in range(0, LW, 30):
+		_rect(mid, x, 79, 15, 2, C("#f9aa4b"))
+		_rect(mid, x + 8, 87, 10, 2, C("#a83a29"))
+	var near := _layer(42)
+	_rect(near, 0, 31, LW, 11, C("#1c1722"))
+	for x in range(0, LW, 48):
+		_rect(near, x, 15, 8, 20, C("#201924"))
+		_rect(near, x + 3, 9, 3, 8, C("#2c2029"))
+	return {
+		"sky_body": ["blood_moon", 300, 48],
+		"layers": [
+			{"img": _clouds([C("#46202c"), C("#652b30"), C("#873932")], 5, 1.0, 100), "f": 0.05, "y": 8, "drift": 3.0},
+			{"img": far, "f": 0.14, "y": 48, "lights": []},
+			{"haze": _haze("#d65a2d", 52, 0.35), "y": 145},
+			{"img": mid, "f": 0.35, "y": 104, "lights": []},
+		],
+		"near": {"img": near, "f": 0.7, "y": H - 42},
+	}
+
 static func _fortress() -> Dictionary:
 	var far := _layer(170)
 	var hs := PackedFloat32Array()
@@ -733,6 +771,11 @@ static func ambient(img: Image, theme: String, cam_x: float, t: float) -> void:
 	var width := img.get_width()
 	var height := img.get_height()
 	match theme:
+		"volcano":
+			for k in 14:
+				var x := fposmod(k * 67.0 - cam_x * 0.8 + sin(t + k) * 8, width)
+				var y := height - fposmod(t * (12 + k % 5) + k * 23, height + 12)
+				Art.R(img, x, y, 2, 2, "#ffbd62" if k % 3 else "#e86635")
 		"forest":
 			for k in 10:
 				var x := fposmod(k * 97.0 + t * (10 + k % 4 * 4) - cam_x * 0.9 + sin(t * 1.3 + k) * 12, width + 20) - 10

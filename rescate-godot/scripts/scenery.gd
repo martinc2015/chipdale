@@ -46,6 +46,7 @@ static func _make_sky(theme: String, height := H) -> Image:
 		"city": cols = ["#141a3c", "#24305c", "#3c4a80", "#6a6ea0", "#b08aa8", "#f0b090"]
 		"factory": cols = ["#2a2c34", "#3c404a", "#545a64", "#6e727a", "#8c8a84", "#b0a080"]
 		"mountain": cols = ["#3460c0", "#5084d8", "#78a8ec", "#a4ccf8", "#d0e8ff", "#f4fbff"]
+		"volcano": cols = ["#190d24", "#32132b", "#622034", "#a33232", "#d85c30", "#f5a34b"]
 		_: cols = ["#120818", "#22102c", "#3a1840", "#5a2448", "#84304a", "#b04838"]
 	var img := Art.dithered_gradient(Vector2i(W, height), cols)
 	# stars for night skies
@@ -59,7 +60,7 @@ static func _make_sky(theme: String, height := H) -> Image:
 # ------------------------------------------------------------------ tiles
 # Each theme gets: top (walkable surface), fill (under the surface), brick ("=" blocks), platform.
 static func build_tiles(T: Dictionary) -> void:
-	for th in ["forest", "city", "factory", "mountain", "fortress"]:
+	for th in ["forest", "city", "factory", "mountain", "fortress", "volcano"]:
 		T[th + "_top"] = _tile(th, "top")
 		T[th + "_fill"] = _tile(th, "fill")
 		T[th + "_brick"] = _tile(th, "brick")
@@ -76,6 +77,17 @@ static func _noise_fill(g: Image, a: String, b: String, s: int, amount: int) -> 
 static func _tile(th: String, kind: String) -> Image:
 	var g := Art.new_img(16, 16)
 	match th:
+		"volcano":
+			_noise_fill(g, "#302934", "#211d2b", 41, 460)
+			R(g, 2, 10, 7, 1, "#5a4350"); R(g, 10, 5, 4, 1, "#60414a")
+			if kind == "top":
+				R(g, 0, 0, 16, 3, "#8a352c")
+				R(g, 0, 0, 16, 1, "#ff9a42")
+				R(g, 3, 3, 2, 3, "#d04c2e")
+				R(g, 11, 3, 1, 5, "#e06432")
+			elif kind == "brick":
+				R(g, 0, 0, 16, 2, "#e86231")
+				R(g, 1, 2, 2, 10, "#9c332d")
 		"forest":
 			if kind == "brick":
 				_stone_blocks(g, "#7a8a70", "#a0b090", "#4e5a48", "#5aa040")
@@ -170,6 +182,11 @@ static func _stone_blocks(g: Image, base: String, light: String, dark: String, m
 static func _plat(th: String) -> Image:
 	var g := Art.new_img(16, 16)
 	match th:
+		"volcano":
+			R(g, 0, 4, 16, 7, "#4d3540")
+			R(g, 0, 4, 16, 2, "#d66737")
+			R(g, 0, 10, 16, 1, "#201922")
+			R(g, 4, 6, 2, 2, "#ffb459")
 		"forest":
 			# a cut branch
 			R(g, 0, 4, 16, 8, "#8a5a30"); R(g, 0, 4, 16, 2, "#b07a44"); R(g, 0, 11, 16, 1, "#4a2c14")
@@ -235,6 +252,7 @@ static func props(img: Image, theme: String, off: float, t: float) -> void:
 
 static func _draw_prop(img: Image, theme: String, v: int, x: float, base: float, t: float) -> void:
 	match theme:
+		"volcano": _volcano_prop(img, v, x, base, t)
 		"forest": _forest_prop(img, v, x, base, t)
 		"city": _city_prop(img, v, x, base, t)
 		"factory": _factory_prop(img, v, x, base, t)
@@ -256,6 +274,22 @@ static func _prop_static(theme: String, v: int) -> Array:
 		out = [tmp.get_region(used), used.position.x - 200, used.position.y]
 	_prop_cache[key] = out
 	return out
+
+static func _volcano_prop(img: Image, v: int, x: float, base: float, t: float) -> void:
+	if _pass == 1:
+		var cx := x + 80 + v * 18
+		for k in 7:
+			var w := 76 - k * 10
+			R(img, cx - w / 2.0, base - k * 16, w, 18, "#231a28" if k % 2 else "#30202e")
+		R(img, cx - 27, base - 108, 54, 4, "#a13d2d")
+		R(img, cx - 21, base - 108, 42, 2, "#ff8a36")
+		for k in 3:
+			R(img, cx - 22 + k * 17, base - 100 + k * 6, 3, 30, "#a6422c")
+	elif _pass == 2:
+		for k in 6:
+			var px := x + 35 + k * 23
+			var py := base - 65 - fposmod(t * (9 + k) + k * 19, 90.0)
+			R(img, px, py, 2, 2, "#ffbd61" if k % 2 else "#ef7040")
 
 static func _forest_prop(img: Image, v: int, x: float, base: float, t: float) -> void:
 	if _pass == 2:

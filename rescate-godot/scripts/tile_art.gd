@@ -7,7 +7,7 @@ class_name TileArt
 const OUT := Color("#1c1424")
 const TILE := 16
 # deeper cells fade toward a hue-shifted shadow, not plain black
-const SHADE := {"forest": "#2a1a2e", "city": "#1e1432", "factory": "#181c2a", "mountain": "#3a4468", "fortress": "#12081a"}
+const SHADE := {"forest": "#2a1a2e", "city": "#1e1432", "factory": "#181c2a", "mountain": "#3a4468", "fortress": "#12081a", "volcano": "#231922"}
 const DEPTH := [0.0, 0.16, 0.3, 0.42]
 
 static var _cache := {}
@@ -408,7 +408,7 @@ static func build_level(lvl: Dictionary, T: Dictionary, S: Dictionary) -> Dictio
 						if tx == w - 1:
 							rr = false
 						col.append([plat(T, th, l, rr), x, y - 4, false])
-					"S": col.append([S["spike"], x, y, false])
+					"S": col.append([S["lava"] if th == "volcano" else S["spike"], x, y, false])
 					"&": ov.append([special("&"), x - 3, y - 2])
 					"*": ov.append([special("*"), x + 3, y - 2])
 					"^": ov.append([special("^"), x, y + 6])

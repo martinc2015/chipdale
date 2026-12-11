@@ -135,6 +135,7 @@ class Item:
 	var type := "nut"
 	var dead := false
 	var base_y := 0.0
+	var drop_to_y := -1.0
 	var t := 0.0
 	var power := -620.0
 	var squash := 0.0
@@ -254,13 +255,17 @@ const BOSS_SPECS := [
 	{"name": "Robot Saltarín", "hp": 6, "phase": 1, "kind": "robot"},
 	{"name": "Cuervo Ladrón", "hp": 7, "phase": 1, "kind": "crow"},
 	{"name": "Rata de Tubería", "hp": 7, "phase": 1, "kind": "rat"},
-	{"name": "Búho Blindado", "hp": 8, "phase": 1, "kind": "owl"},
+	{"name": "Guardián de la Caldera", "hp": 8, "phase": 1, "kind": "owl"},
 	{"name": "Yeti de Nieve", "hp": 8, "phase": 1, "kind": "yeti"},
 	{"name": "Autómata Guardián", "hp": 9, "phase": 1, "kind": "clock"},
 	{"name": "Científico Loco", "hp": 9, "phase": 1, "kind": "mad"},
 	{"name": "Barón Mapache", "hp": 12, "phase": 3, "kind": "baron"},
 ]
-const SHORT_NAMES := ["Jardín", "Callejón", "Taller", "Azoteas", "Alcantarilla", "Bosque", "Montaña", "Torre", "Laboratorio", "Fortaleza"]
+const VOLCANO_FIRE_FAN := [
+	Vector2(-210, -245), Vector2(-115, -330), Vector2(0, -385),
+	Vector2(115, -330), Vector2(210, -245),
+]
+const SHORT_NAMES := ["Jardín", "Callejón", "Taller", "Azoteas", "Alcantarilla", "Vulcano", "Montaña", "Torre", "Laboratorio", "Fortaleza"]
 
 func _ready() -> void:
 	# keyboard/gamepad only: the mouse cursor stays visible and free to move,
@@ -652,6 +657,8 @@ func ground_row(lvl: Dictionary, tx: int) -> int:
 # Optional upper route: a spring launches you to a long high path with nuts and a gem.
 func add_high_routes(g: Game) -> void:
 	var lvl: Dictionary = g.level
+	if lvl["theme"] == "volcano":
+		return
 	for f in [0.27, 0.57]:
 		var x0 := int(lvl["width"] * f)
 		var gy := -1
@@ -1441,7 +1448,11 @@ func update_boss(g: Game, dt: float) -> void:
 			if boss.state_t <= 0:
 				var d := -1 if dist < 0 else 1
 				boss.dir = d
-				if boss.kind == "robot":
+				if g.index == 5:
+					for arc in VOLCANO_FIRE_FAN:
+						g.projectiles.append({"x": boss.x + 10, "y": boss.y + 7, "vx": arc.x, "vy": arc.y, "w": 10, "h": 10, "dead": false, "sprite": "fireball"})
+					boss.state = "idle"; boss.state_t = 1.35
+				elif boss.kind == "robot":
 					for lane in ROBOT_NUT_FAN:
 						g.projectiles.append({"x": boss.x + 9, "y": boss.y + 8, "vx": d * lane.x * ROBOT_NUT_RANGE_SCALE, "vy": lane.y, "w": 10, "h": 10, "dead": false, "sprite": "steel_nut"})
 					boss.state = "idle"; boss.state_t = ROBOT_FAN_RECOVERY
@@ -1520,7 +1531,7 @@ func choose_boss_action(boss: Boss, p: Player) -> void:
 		boss.state = "jump"; boss.state_t = 1.4; boss.vy = -420; boss.vx = boss.dir * 90; boss.on_ground = false
 		synth.play("jump")
 	elif r < 0.85:
-		boss.state = "throw"; boss.state_t = 0.62 if boss.kind == "robot" else 0.5
+		boss.state = "throw"; boss.state_t = 0.9 if boss.kind == "owl" else (0.62 if boss.kind == "robot" else 0.5)
 	else:
 		boss.state = "charge"; boss.state_t = 0.8
 
@@ -1573,9 +1584,25 @@ func damage_boss(g: Game, boss: Boss, dmg: int, by = null) -> void:
 			g.pending_exit = null
 		elif g.exit != null:
 			g.exit["locked"] = false
-		g.items.append(Item.new(boss.x, boss.y - 10, "gem"))
+		g.items.append(drop_boss_life_gem(g, boss, who))
 		g.items.append(Item.new(boss.x + 20, boss.y - 10, "heart"))
 		synth.play_music(g.level["music"])
+
+func drop_boss_life_gem(g: Game, boss: Boss, winner: Player) -> Item:
+	# A crate can defeat an airborne boss. Let the reward land within reach,
+	# using the winner's last safe footing if its own column is over a pit.
+	var x := clampf(boss.x, 2.0, g.level["width"] * TILE - 14.0)
+	var column := floori((x + 6.0) / TILE)
+	var floor := floor_top(g.level, column)
+	var target_y: float
+	if floor <= 0 or tile_at(g.level, column, floor - 1) == "S":
+		x = winner.safe_x + 2.0
+		target_y = winner.safe_y + 5.0
+	else:
+		target_y = floor * TILE - 14.0
+	var gem := Item.new(x, minf(boss.y - 10.0, target_y), "life_gem")
+	gem.drop_to_y = target_y
+	return gem
 
 func open_boss_gate(g: Game) -> void:
 	if g.gate_tx < 0 or g.gate_open:
@@ -1641,6 +1668,8 @@ func update_items(g: Game, dt: float) -> void:
 		if it.type == "sign":
 			continue
 		it.t += dt * 3
+		if it.drop_to_y >= 0.0:
+			it.base_y = move_toward(it.base_y, it.drop_to_y, 240.0 * dt)
 		it.y = it.base_y + sin(it.t) * 2
 		for p in g.players:
 			if it.dead or p.dead or p.out or not p.box().intersects(it.box()):
@@ -1655,12 +1684,20 @@ func update_items(g: Game, dt: float) -> void:
 				if p.nuts % 50 == 0 and p.lives < p.max_lives:
 					p.lives += 1
 					float_text(g, it.x, it.y - 14, "+1 VIDA", "#ff8aa0")
-			elif it.type == "gem":
+			elif it.type in ["gem", "life_gem"]:
 				p.score += 250; p.nuts += 5
 				synth.play("power")
-				float_text(g, it.x, it.y - 4, "+250", "#7af0ff")
-				spawn_burst(g, it.x + 6, it.y + 6, "#7af0ff", 5)
-				spawn_sparkle(g, it.x + 6, it.y + 6, "#c8faff", 8)
+				var tint := "#7af0ff"
+				var shine := "#c8faff"
+				var label := "+250"
+				if it.type == "life_gem":
+					p.attempts += 1
+					tint = "#70ff91"
+					shine = "#d8ffbd"
+					label = "+1 VIDA"
+				float_text(g, it.x, it.y - 4, label, tint)
+				spawn_burst(g, it.x + 6, it.y + 6, tint, 5)
+				spawn_sparkle(g, it.x + 6, it.y + 6, shine, 8)
 			elif it.type == "heart":
 				p.score += 100
 				if p.lives < p.max_lives:
@@ -2151,9 +2188,9 @@ func render_game(g: Game) -> int:
 				break
 		if top >= 0:
 			var py := top * TILE + 8
-			WR(tx * TILE, py, TILE, 4, "#4a3448")
-			WR(tx * TILE, py + 4, TILE, 6, "#2e2030")
-			WR(tx * TILE, py + 10, TILE, 400, "#160e1c")
+			WR(tx * TILE, py, TILE, 4, "#ffb144" if th == "volcano" else "#4a3448")
+			WR(tx * TILE, py + 4, TILE, 6, "#b73b25" if th == "volcano" else "#2e2030")
+			WR(tx * TILE, py + 10, TILE, 400, "#421426" if th == "volcano" else "#160e1c")
 	# tiles: prepared once per level (variants, edges, depth, lips, decorations)
 	if g.tiles == null:
 		g.tiles = TileArt.build_level(lvl, T, S)
@@ -2265,7 +2302,7 @@ func render_game(g: Game) -> int:
 		return boss_bar_y + 22
 	return boss_bar_y
 
-const ITEM_GLOW := {"nut": ["#ffd060", 9, 0.26], "gem": ["#7af0ff", 12, 0.36], "heart": ["#ff7a9a", 11, 0.32]}
+const ITEM_GLOW := {"nut": ["#ffd060", 9, 0.26], "gem": ["#7af0ff", 12, 0.36], "life_gem": ["#70ff91", 13, 0.42], "heart": ["#ff7a9a", 11, 0.32]}
 
 func blit_c(img: Image, x: float, y: float) -> void:
 	blit(img, x - img.get_width() / 2.0, y - img.get_height() / 2.0)
@@ -2350,7 +2387,7 @@ func draw_shadows(g: Game, cam_x: float) -> void:
 	var lo := cam_x - 40
 	var hi := cam_x + frame_width + 40
 	for it in g.items:
-		if not it.dead and it.type in ["nut", "gem", "heart"] and it.x > lo and it.x < hi:
+		if not it.dead and it.type in ["nut", "gem", "life_gem", "heart"] and it.x > lo and it.x < hi:
 			draw_shadow(g, it.x + 6, it.base_y + 12, 8)
 	for c in g.crates:
 		if not c.dead and not c.carried and c.x > lo and c.x < hi:
@@ -2430,6 +2467,10 @@ func draw_boss(b: Boss, time: float) -> void:
 		WR(dx + (-4 if b.dir < 0 else 4), round(b.y + 26), 2, 2, "#8a5a32")
 	# 40x40 sprite centred on the boss hitbox, feet on the ground
 	blit(S[key], round(b.x) - 6, round(b.y) - 9)
+	if b.kind == "owl" and b.state == "throw":
+		var flame_x := b.x + (29 if b.dir > 0 else -2)
+		WR(flame_x, b.y + 4, 5, 10, "#f05b25")
+		WR(flame_x + 1, b.y + 6, 3, 6, "#ffd066")
 	if b.kind == "robot" and b.state == "throw":
 		var sx: float = b.x + (29 if b.dir > 0 else -4)
 		var sy: float = b.y + 10
@@ -2556,8 +2597,9 @@ func draw_main_menu() -> void:
 	text("BOSQUE", frame_width / 2.0, 26 + lift, "#f8a830", 3, 1)
 	Art.R(fb, frame_width / 2.0 - 90, 52 + lift, 180, 1, "#c89040")
 	text("LA BELLOTA DE ÁMBAR", frame_width / 2.0, 55 + lift, "#f8e8c0", 1, 1)
-	draw_panel(layout_offset.x + 112, top + 67, W - 224, 39)
-	draw_options(menu_items(), top + MENU_OPTIONS_Y, menu_sel, true)
+	var menu_y := top + 14
+	draw_panel(layout_offset.x + 112, menu_y + 67, W - 224, 39)
+	draw_options(menu_items(), menu_y + MENU_OPTIONS_Y, menu_sel, true)
 	draw_main_menu_footer()
 
 func main_menu_footer_lines() -> Array[String]:
@@ -2647,6 +2689,7 @@ func draw_phone_main_menu() -> void:
 		text("DE ÁMBAR", logo_x, logo_y + 61, "#f8e8c0", 2, 1)
 	else:
 		text("LA BELLOTA DE ÁMBAR", logo_x, logo_y + (32 if stacked_compact else 42), "#f8e8c0", 1, 1)
+	panel_y += clampf(available_bottom - panel_y - panel_height - 4.0, 0.0, 9.0)
 	draw_panel(panel_x - width / 2.0, panel_y, width, panel_height)
 	draw_phone_options(items, panel_x, panel_y + (3 if stacked_compact else 8), width, option_step)
 	draw_main_menu_footer()

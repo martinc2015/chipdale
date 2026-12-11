@@ -34,7 +34,7 @@ static func _acorn() -> Image:
 	_put(g, [[3, 6], [3, 7], [4, 6]], "h")
 	return _img(12, 12, g, {"b": "#e8a440", "B": "#b86a20", "c": "#8a5a2a", "C": "#6a4018", "l": "#c08a50", "s": "#4a2c14", "h": "#fff0b8"})
 
-static func _gem() -> Image:
+static func _gem(extra_life := false) -> Image:
 	var g := {}
 	for row in [[2, 4, 7], [3, 3, 8], [4, 2, 9], [5, 2, 9], [6, 3, 8], [7, 4, 7], [8, 5, 6], [9, 5, 6]]:
 		for x in range(row[1], row[2] + 1):
@@ -46,6 +46,8 @@ static func _gem() -> Image:
 			g[p] = "d"
 	_put(g, [[4, 2], [3, 4], [4, 4]], "w")
 	_put(g, [[5, 5], [5, 6]], "l")
+	if extra_life:
+		return _img(12, 12, g, {"m": "#42cf58", "l": "#a2ff76", "d": "#187a3c", "w": "#f5ffdc"})
 	return _img(12, 12, g, {"m": "#3ab0f0", "l": "#9af0ff", "d": "#1f6ab8", "w": "#ffffff"})
 
 static func _heart() -> Image:
@@ -61,6 +63,24 @@ static func _heart() -> Image:
 	_put(g, [[3, 3], [2, 4], [3, 4]], "l")
 	_put(g, [[3, 3]], "w")
 	return _img(12, 12, g, {"r": "#ff5a7a", "d": "#c8304e", "l": "#ffa0b4", "w": "#ffffff"})
+
+static func _fireball() -> Image:
+	var g := {}
+	Art._disc(g, 5.5, 6.0, 4.0, 3.5, "r")
+	Art._disc(g, 5.5, 5.5, 2.5, 2.5, "y")
+	Art._disc(g, 5.5, 5.5, 1.2, 1.2, "w")
+	_put(g, [[2, 8], [1, 9], [3, 9], [7, 9], [8, 8], [5, 10]], "f")
+	return _img(11, 11, g, {"r": "#e84720", "y": "#ffb638", "w": "#fff1ad", "f": "#ff782c"})
+
+static func _lava() -> Image:
+	var img := Art.new_img(16, 16)
+	Art.R(img, 0, 0, 16, 16, "#9c2a25")
+	Art.R(img, 0, 0, 16, 3, "#ffd05e")
+	Art.R(img, 2, 3, 9, 3, "#f1782e")
+	Art.R(img, 5, 7, 11, 2, "#e94f24")
+	Art.R(img, 0, 11, 9, 3, "#ffad43")
+	Art.R(img, 12, 5, 3, 2, "#ffe080")
+	return img
 
 static func _crate() -> Image:
 	var img := Art.new_img(16, 16)
@@ -209,9 +229,12 @@ static func _rock() -> Image:
 
 static func build(S: Dictionary) -> void:
 	S["rock"] = _rock()
+	S["fireball"] = _fireball()
+	S["lava"] = _lava()
 	S["steel_nut"] = _steel_nut()
 	S["nut"] = _acorn()
 	S["gem"] = _gem()
+	S["life_gem"] = _gem(true)
 	S["heart"] = _heart()
 	S["crate"] = _crate()
 	S["door"] = _door()

@@ -36,7 +36,7 @@ const BOSS_TALK := [
 	[["robot", "OBJETIVO: DOS RATONES. ORDEN: ¡SALTAR ENCIMA!"], ["nico", "Error de cálculo, cacharro."]],
 	[["crow", "Todo lo que brilla es mío... ¡y ustedes brillan de miedo!"], ["lila", "Lo único que te vas a llevar es una caja por la cabeza."]],
 	[["rat", "Acá abajo mando yo. Nadie sale vivo de mis cloacas."], ["nico", "Nosotros sí. Pasando por arriba tuyo."]],
-	[["owl", "El Barón me dio esta armadura para vigilar lo que queda del bosque."], ["lila", "¡Este bosque es nuestro hogar, no su jardín!"]],
+	[["owl", "La caldera es mía. ¡Cinco llamas les cerrarán el paso!"], ["lila", "Esperaremos a que bajen y te devolveremos el fuego."]],
 	[["yeti", "¡GRRRAAAAH! ¡NADIE CRUZA LA MONTAÑA!"], ["nico", "...Bueno, eso quedó clarísimo."]],
 	[["clock", "Su tiempo... se ha... terminado."], ["lila", "Tu reloj atrasa, chatarra."]],
 	[["mad", "¡Ratones! ¡Justo lo que faltaba para mi gran experimento! ¡Ji, ji, ji!"], ["nico", "Nada de experimentos. Solo la Bellota."]],
@@ -53,7 +53,7 @@ const ENDING := [
 ]
 
 const BOSS_NAMES := {"mole": "TOPO GRUÑÓN", "lizard": "DINO DEL CALLEJÓN", "robot": "ROBOT SALTARÍN", "crow": "CUERVO LADRÓN",
-	"rat": "RATA DE TUBERÍA", "owl": "BÚHO BLINDADO", "yeti": "YETI DE NIEVE", "clock": "AUTÓMATA GUARDIÁN", "mad": "CIENTÍFICO LOCO", "baron": "BARÓN MAPACHE"}
+	"rat": "RATA DE TUBERÍA", "owl": "GUARDIÁN DE LA CALDERA", "yeti": "YETI DE NIEVE", "clock": "AUTÓMATA GUARDIÁN", "mad": "CIENTÍFICO LOCO", "baron": "BARÓN MAPACHE"}
 
 static func speaker_name(who: String) -> String:
 	if NAMES.has(who):

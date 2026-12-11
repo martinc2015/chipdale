@@ -53,6 +53,57 @@ func wait_playing() -> void:
 	while m.state != "playing" and n < 400:
 		frames(1); n += 1
 
+func check_boss_life_reward() -> void:
+	for remaining in [5, 2]:
+		start(2)
+		var g = m.game
+		var attacker = g.players[0]
+		var picker = g.players[1]
+		var b = g.boss
+		picker.attempts = remaining
+		picker.lives = 2
+		var before: int = g.items.size()
+		m.damage_boss(g, b, b.hp, attacker)
+		m.damage_boss(g, b, 1, attacker)
+		var drops: Array = g.items.slice(before)
+		check("boss defeat adds exactly one green life diamond and one heart", drops.size() == 2 and drops[0].type == "life_gem" and drops[1].type == "heart")
+		check("defeat alone doesn't grant the life", picker.attempts == remaining and attacker.attempts == 5)
+		if drops.size() == 2:
+			var diamond = drops[0]
+			picker.x = diamond.x; picker.y = diamond.base_y
+			m.update_items(g, 0.0)
+			m.update_items(g, 0.0)
+			check("green diamond adds one attempt to its picker (%d→%d)" % [remaining, remaining + 1],
+				diamond.dead and not drops[1].dead and picker.attempts == remaining + 1 and picker.lives == 2 and picker.score == 250 and picker.nuts == 5 and attacker.attempts == 5)
+			m.on_level_complete()
+			wait_playing()
+			check("earned attempt stays when advancing", m.game.players[1].attempts == remaining + 1)
+	start(1, 9)
+	var final_game = m.game
+	var final_boss = final_game.boss
+	var drops_before: int = final_game.items.size()
+	while final_boss.phase < final_boss.phases:
+		final_boss.invuln = 0
+		m.damage_boss(final_game, final_boss, final_boss.hp, final_game.players[0])
+	check("intermediate Baron phases don't drop a diamond", final_game.items.size() == drops_before)
+	final_boss.invuln = 0
+	m.damage_boss(final_game, final_boss, final_boss.hp, final_game.players[0])
+	var diamond_count: int = final_game.items.filter(func(it): return it.type == "life_gem").size()
+	check("final Baron defeat drops exactly one green diamond", diamond_count == 1)
+	var landing_game = m.load_level(5)
+	var airborne_boss = landing_game.boss
+	airborne_boss.y = 48.0
+	var y_before := 38.0
+	m.damage_boss(landing_game, airborne_boss, airborne_boss.hp, landing_game.players[0])
+	var airborne_drop = landing_game.items.filter(func(it): return it.type == "life_gem")[0]
+	check("airborne boss diamond starts falling at the defeat location", is_equal_approx(airborne_drop.base_y, y_before))
+	for j in 90:
+		m.update_items(landing_game, m.DT)
+	check("airborne boss diamond lands within normal reach", airborne_drop.base_y > y_before + 60 and is_equal_approx(airborne_drop.base_y, airborne_drop.drop_to_y))
+	var art: Image = m.S["life_gem"]
+	var facet: Color = art.get_pixel(5, 4)
+	check("life diamond sprite is green and distinct from blue gems", facet.g > facet.r and facet.g > facet.b and art.get_data() != m.S["gem"].get_data())
+
 func run() -> void:
 	frames(5)
 	shot("00-menu")
@@ -303,6 +354,7 @@ func run() -> void:
 	boss_gate_checks(0)
 	boss_gate_checks(1)
 	fortress_route_checks()
+	volcano_checks()
 	key1_box_checks()
 
 	print("\n".join(results))
@@ -450,6 +502,57 @@ func fortress_route_checks() -> void:
 		and sentries.get(Vector2i(119, 10)) == "jumper")
 	check("Fortaleza keeps the Baron's original three phases and 12 opening HP",
 		level.boss.kind == "baron" and level.boss.phases == 3 and level.boss.hp == 12)
+
+func volcano_checks() -> void:
+	var story_before: bool = m.story_enabled
+	m.story_enabled = false
+	var forest = m.load_level(0)
+	var level = m.load_level(5)
+	check("Vulcano is level 6 and level 1 remains the forest", m.SHORT_NAMES[5] == "Vulcano" and m.SHORT_NAMES[0] == "Jardín" and level.level["theme"] == "volcano" and forest.level["theme"] == "forest" and level.level["map"] != forest.level["map"])
+	var lava_ok := true
+	for first in [28, 59, 91, 122]:
+		for x in range(first, first + 4):
+			lava_ok = lava_ok and m.tile_at(level.level, x, 11) == "." and m.tile_at(level.level, x, 12) == "S"
+		lava_ok = lava_ok and m.tile_at(level.level, first - 1, 11) == "#" and m.tile_at(level.level, first + 4, 11) == "#"
+	check("Vulcano has four distinct lava crossings with solid approaches", lava_ok)
+	check("Vulcano keeps its own eight-HP guardian and level 10 keeps the Baron", level.boss.name == "Guardián de la Caldera" and level.boss.hp == 8 and m.load_level(9).boss.kind == "baron")
+	check("Vulcano art includes separate lava and fireball sprites", m.S.has("lava") and m.S.has("fireball"))
+
+	start(1, 5)
+	var g = m.game
+	var p = g.players[0]
+	var lives: int = p.lives
+	var attempts: int = p.attempts
+	var jump_left := 0
+	var reached := false
+	down(KEY_RIGHT)
+	for step in 1700:
+		if m.game != g or m.state != "playing":
+			break
+		if p.x >= g.boss.x - 270:
+			reached = true
+			break
+		if jump_left == 0 and p.on_ground:
+			var tx := int(p.x / 16.0)
+			var gap_soon := false
+			for ahead in range(tx + 2, tx + 5):
+				gap_soon = gap_soon or m.tile_at(g.level, ahead, 11) == "."
+			var enemy_soon := false
+			for foe in g.enemies:
+				if foe.alive and foe.x > p.x and foe.x < p.x + 60 and absf(foe.y - p.y) < 35:
+					enemy_soon = true
+			if gap_soon or enemy_soon:
+				jump_left = 22
+				down(KEY_Z)
+		frames(1)
+		if jump_left > 0:
+			jump_left -= 1
+			if jump_left == 0:
+				up(KEY_Z)
+	up(KEY_Z)
+	up(KEY_RIGHT)
+	check("Vulcano route reaches the guardian by walking and jumping", reached and p.lives == lives and p.attempts == attempts, "(x %.1f, hearts %d/%d, lives %d/%d, state %s)" % [p.x, p.lives, lives, p.attempts, attempts, m.state])
+	m.story_enabled = story_before
 
 # Bugs found by tests/fuzz.gd; each check keeps one of them fixed.
 func box_in_wall(lvl: Dictionary, r: Rect2) -> bool:
@@ -894,6 +997,17 @@ func audit_fix_checks() -> void:
 			check("Robot defeat removes the whole fan and opens the exit", not b.alive and g.projectiles.is_empty() and g.exit != null and not g.exit["locked"])
 			continue
 		m.update_boss(g, m.DT)
+		if level == 5:
+			var fan: Array = g.projectiles.duplicate()
+			var directions := {}
+			var arcs := {}
+			for fire in fan:
+				directions[signf(fire["vx"])] = true
+				arcs[fire["vy"]] = true
+			check("Vulcano guardian throws five fireballs together", fan.size() == 5 and fan.all(func(fire): return fire.get("sprite") == "fireball") and directions.size() == 3 and arcs.size() == 3 and b.state == "idle" and b.state_t >= 1.3)
+			m.damage_boss(g, b, b.hp, p)
+			check("Vulcano guardian defeat removes its fireballs and opens the exit", not b.alive and g.projectiles.is_empty() and g.exit != null and not g.exit["locked"])
+			continue
 		var expected: int = 2 if level == 1 else 1
 		var correct_burst: bool = g.projectiles.size() == 1
 		for shot_count in range(2, expected + 1):
@@ -918,6 +1032,8 @@ func audit_fix_checks() -> void:
 			m.damage_boss(g, b, 1, p)
 			m.update_boss(g, m.DT)
 			check("level %d boss defeat removes shots and unlocks the exit" % (level + 1), not b.alive and g.projectiles.is_empty() and g.exit != null and not g.exit["locked"] and (g.gate_tx < 0 or g.gate_open))
+
+	check_boss_life_reward()
 
 	# The crow pursues through turns and hops rather than using projectiles.
 	start(1, 3)
