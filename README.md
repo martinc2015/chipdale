@@ -24,9 +24,9 @@ La versión arranca en **1.000** en el commit que introduce el workflow y suma *
 por cada commit posterior incorporado al historial de `main`. Si un push incorpora
 varios commits, la versión avanza por todos ellos. Reejecutar el mismo commit no suma versión.
 
-El menú web muestra la versión de la copia desplegada. La hora de Córdoba se
-guarda en los metadatos de ese HTML. No se modifica el HTML del repositorio
-ni se crean commits automáticos; un export local sin estampar no muestra versión.
+Al pie del menú web se muestran la versión, el usuario de GitHub del commit desplegado
+(si está disponible) y la fecha y hora de publicación en Córdoba. No se modifica el HTML
+del repositorio ni se crean commits automáticos; un export local sin estampar no muestra versión.
 
 Para activarlo en GitHub: **Settings → Pages → Build and deployment → Source → GitHub Actions**.
 Si el primer push se hizo antes de cambiar el origen, ejecutá el workflow

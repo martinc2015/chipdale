@@ -3,6 +3,8 @@
 
 import argparse
 import json
+import os
+import re
 import shutil
 import subprocess
 from datetime import datetime
@@ -60,14 +62,36 @@ def published_version() -> str:
     return format_version(count)
 
 
-def stamp_html(html: str, version: str, built_at: str) -> str:
+def verified_login(candidate: str) -> str:
+    if re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", candidate):
+        return candidate
+    return ""
+
+
+def author_login() -> str:
+    login = verified_login(os.environ.get("CHIPDALE_COMMIT_LOGIN", ""))
+    if login:
+        return login
+
+    # Local preview / fallback when GitHub cannot return a linked author.
+    address = git("show", "-s", "--format=%ae", "HEAD")
+    match = re.fullmatch(r"(?:[0-9]+\+)?([^@]+)@users\.noreply\.github\.com", address)
+    return verified_login(match[1]) if match else ""
+
+
+def stamp_html(html: str, version: str, built_at: str, author: str = "") -> str:
     if html.count(ENGINE_SCRIPT) != 1:
         raise ValueError("No se encontró una única carga de index.js")
 
+    published = datetime.fromisoformat(built_at).astimezone(
+        ZoneInfo("America/Argentina/Cordoba")
+    ).strftime("%d/%m/%Y - %H:%M hs")
     build_script = (
         "<script>"
         f"window.chipdaleBuildVersion = {json.dumps(version)};"
         f"window.chipdaleBuildTime = {json.dumps(built_at)};"
+        f"window.chipdalePublishedText = {json.dumps(published)};"
+        f"window.chipdaleCommitLogin = {json.dumps(verified_login(author))};"
         "</script>\n\t\t"
     )
     return html.replace(ENGINE_SCRIPT, build_script + ENGINE_SCRIPT, 1)
@@ -93,7 +117,7 @@ def main() -> None:
 
     html_path = output / "index.html"
     html_path.write_text(
-        stamp_html(html_path.read_text(encoding="utf-8"), version, built_at),
+        stamp_html(html_path.read_text(encoding="utf-8"), version, built_at, author_login()),
         encoding="utf-8",
     )
     print(f"Chip 'n Dale {version} — {built_at}")

@@ -204,6 +204,8 @@ var just := {}
 var web_touch_enabled := false
 var web_phone_view := false
 var build_version := ""
+var build_published := ""
+var build_author := ""
 var phone_view_active := false
 var web_touch_callback: JavaScriptObject
 var render_pending := false
@@ -278,6 +280,12 @@ func _ready() -> void:
 		var stamped_version = browser.chipdaleBuildVersion
 		if stamped_version is String:
 			build_version = stamped_version
+		var published = browser.chipdalePublishedText
+		if published is String:
+			build_published = published
+		var author = browser.chipdaleCommitLogin
+		if author is String:
+			build_author = author
 		web_touch_enabled = browser.chipdaleTouchEnabled == true
 		web_phone_view = browser.chipdalePhoneView == true
 		phone_view_active = web_phone_view
@@ -2488,8 +2496,14 @@ func draw_main_menu() -> void:
 	draw_menu_version(frame_width / 2.0, top + 149 + help_lines.size() * 9)
 
 func draw_menu_version(center: float, y: float) -> void:
-	if not build_version.is_empty():
-		text("VER: " + build_version, center, y, "#e4d7b7", 1, 1)
+	if build_version.is_empty():
+		return
+	var label := "VER: " + build_version
+	if not build_author.is_empty():
+		label += " · @" + build_author
+	PixelFont.draw_mini(fb, label, roundi(center), roundi(y), Art.C("#e4d7b7"))
+	if not build_published.is_empty():
+		PixelFont.draw_mini(fb, "Publicado: " + build_published + " (Córdoba AR)", roundi(center), roundi(y) + 8, Art.C("#d0c4aa"))
 
 func draw_phone_options(items: Array, center: float, top: float, width: int) -> void:
 	for i in items.size():
@@ -2510,7 +2524,7 @@ func draw_phone_main_menu() -> void:
 	var panel_x := frame_width * 0.72 if wide else center
 	var items := menu_items()
 	var panel_height := 10 + items.size() * 22
-	var version_space := 10 if not build_version.is_empty() else 0
+	var version_space := (10 if build_published.is_empty() else 18) if not build_version.is_empty() else 0
 	var block_height := (89 + panel_height + 34 if tall else 58 + panel_height) + version_space
 	var top := maxf(4, (frame_height - block_height) / 2.0)
 	var panel_y := (frame_height - panel_height) / 2.0 if wide else top + (89 if tall else 58)

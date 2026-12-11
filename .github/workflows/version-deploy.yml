@@ -29,7 +29,11 @@ jobs:
         run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
 
       - name: Preparar export con versión
-        run: python3 scripts/stamp_version.py --output "$RUNNER_TEMP/chipdale-pages"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CHIPDALE_COMMIT_LOGIN="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.author.login // empty' || true)" \
+            python3 scripts/stamp_version.py --output "$RUNNER_TEMP/chipdale-pages"
 
       - uses: actions/configure-pages@v5
 
