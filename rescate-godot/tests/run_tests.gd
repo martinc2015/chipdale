@@ -57,6 +57,23 @@ func run() -> void:
 	frames(5)
 	shot("00-menu")
 	check("menu shows", m.state == "menu")
+	var missing_vest: Array = []
+	var vests_on_lila: Array = []
+	for sprite in m.S:
+		if not sprite.begins_with("hero_") and not sprite.begins_with("hero2_"):
+			continue
+		var img: Image = m.S[sprite]
+		var has_vest := false
+		for yy in img.get_height():
+			for xx in img.get_width():
+				if img.get_pixel(xx, yy).to_html(false) == "437bc8":
+					has_vest = true
+		if sprite.begins_with("hero_") and not has_vest:
+			missing_vest.append(sprite)
+		if sprite.begins_with("hero2_") and has_vest:
+			vests_on_lila.append(sprite)
+	check("Nico wears his blue vest in all animations and directions", missing_vest.is_empty(), str(missing_vest))
+	check("Lila keeps her original outfit", vests_on_lila.is_empty(), str(vests_on_lila))
 	check("menu starts on JUGAR", m.menu_sel == 0 and m.menu_items()[0] == "JUGAR")
 	# the cursor stays visible, but pointer events must not move or activate menu rows
 	m.menu_sel = 1

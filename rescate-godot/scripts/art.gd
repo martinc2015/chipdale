@@ -91,7 +91,8 @@ static func route_sign(img: Image, x: int, y: int) -> void:
 # so every animation frame stays consistent. Facing right; flipped for left.
 const HERO_PALS := {
 	"hero": {"o": "#1c1424", "f": "#a8a8c0", "F": "#70708c", "b": "#f0e8e0", "i": "#f4a0b8", "s": "#f88c30", "S": "#b85418",
-		"k": "#101018", "w": "#ffffff", "n": "#e8607a", "h": "#7a3c24", "t": "#d890a4", "c": "#f8c8c8"},
+		"k": "#101018", "w": "#ffffff", "n": "#e8607a", "h": "#7a3c24", "t": "#d890a4", "c": "#f8c8c8",
+		"v": "#437bc8", "V": "#28467c", "u": "#81b3ec", "j": "#e8be72"},
 	"hero2": {"o": "#1c1424", "f": "#e0b878", "F": "#ac8448", "b": "#fff4e0", "i": "#f4a0b8", "s": "#30c8b8", "S": "#168c80",
 		"k": "#101018", "w": "#ffffff", "n": "#e8607a", "h": "#5c3c90", "t": "#e8a8a0", "c": "#f8c8c0"},
 }
@@ -119,6 +120,24 @@ static func _outline(g: Dictionary) -> void:
 	for q in add:
 		g[q] = "o"
 
+# Paint the vest only on torso pixels, before the arms and scarf are layered in.
+static func _vest(g: Dictionary, top: int, bottom: int) -> void:
+	for y in range(top, bottom):
+		for x in range(7, 17):
+			var p := Vector2i(x, y)
+			var torso: String = g.get(p, "")
+			if torso not in ["f", "F", "b"] or (torso == "b" and x in [13, 14]):
+				continue
+			if y == bottom - 1 or x <= 8 or torso == "F":
+				g[p] = "V"
+			elif x == 12 and y < bottom - 2:
+				g[p] = "u"
+			else:
+				g[p] = "v"
+	var button := Vector2i(11, bottom - 3)
+	if g.get(button) == "v":
+		g[button] = "j"
+
 # pose: legs [front dx, front dy, back dx, back dy], body bob, crouch, arms, eyes, scarf, tail phase
 static func _mouse(pal: Dictionary, legs: Array, bob: int, crouch: bool, arms: String, eyes: String, scarf: String, tail: int) -> Image:
 	var g := {}
@@ -136,6 +155,8 @@ static func _mouse(pal: Dictionary, legs: Array, bob: int, crouch: bool, arms: S
 	else:
 		_disc(g, 11.5, 15.5 + dy, 4.6, 4.8, "f", "F")
 	_disc(g, 13.2, 16.5 + dy - (1 if crouch else 0), 2.4, 3.0 if not crouch else 2.2, "b")
+	if pal.has("v"):
+		_vest(g, 15 + bob if crouch else 12 + dy, 21 + bob if crouch else 20 + dy)
 	# front foot and leg
 	_rect(g, 12 + legs[0], 20 + legs[1], 2, 2, "f")
 	_rect(g, 12 + legs[0], 21 + legs[1], 5, 2, "h")
