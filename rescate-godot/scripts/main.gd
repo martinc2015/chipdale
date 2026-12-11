@@ -12,6 +12,9 @@ const GRAVITY := 1500.0
 const MAX_FALL := 620.0
 const DT := 1.0 / 60.0
 const BOSS_BURST_GAP := 0.28
+const CROW_CHASE_SPEED := 144.0
+const CROW_CHASE_ANGRY_SPEED := 166.0
+const CROW_CHASE_REST := 0.48
 const SAVE_PATH := "user://save.json"
 var save_path := SAVE_PATH   # tests point this at their own file so they never touch the player's save
 
@@ -1395,12 +1398,28 @@ func update_boss(g: Game, dt: float) -> void:
 		boss.crate_timer = 4.5
 	boss.vy = min(boss.vy + GRAVITY * dt, MAX_FALL)
 	boss.state_t -= dt
+	if boss.kind == "crow" and boss.state in ["throw", "throw_followup"]:
+		boss.state = "idle"; boss.state_t = 0
+		boss.shots_left = 0
 	var dist: float = (p.x + p.w / 2.0) - (boss.x + boss.w / 2.0)
 	match boss.state:
 		"idle":
 			boss.vx = lerpf(boss.vx, 0.0, dt * 5)
 			if boss.state_t <= 0:
 				choose_boss_action(boss, p)
+		"chase":
+			if boss.state_t <= 0 and boss.on_ground:
+				boss.state = "idle"; boss.state_t = CROW_CHASE_REST; boss.vx = 0
+			else:
+				if absf(dist) > 6.0:
+					boss.dir = -1 if dist < 0 else 1
+				var speed := CROW_CHASE_ANGRY_SPEED if boss.angry else CROW_CHASE_SPEED
+				var target_vx: float = 0.0 if absf(dist) <= 6.0 else boss.dir * speed
+				boss.vx = move_toward(boss.vx, target_vx, 950.0 * dt)
+				if boss.on_ground and ((p.on_ground and p.y < boss.y - 28.0) or (boss.on_wall and absf(dist) > 18.0)):
+					boss.vy = -355.0
+					boss.on_ground = false
+					synth.play("jump")
 		"charge":
 			boss.dir = -1 if dist < 0 else 1
 			boss.vx = boss.dir * (170.0 if boss.angry else 130.0)
@@ -1432,7 +1451,7 @@ func update_boss(g: Game, dt: float) -> void:
 			boss.vx = 0
 			if boss.state_t <= 0:
 				boss.state = "idle"; boss.state_t = 0.4
-	# never walk off a ledge into a pit
+	# Stop at ledges, except the crow can hop a rooftop gap while pursuing.
 	if boss.on_ground and boss.vx != 0:
 		var ahead: float = boss.x + boss.w + 4 if boss.vx > 0 else boss.x - 4
 		var tx := int(floor(ahead / TILE))
@@ -1442,9 +1461,14 @@ func update_boss(g: Game, dt: float) -> void:
 			if is_solid(tile_at(lvl, tx, ty)) or tile_at(lvl, tx, ty) == "P":
 				ground = true
 		if not ground:
-			boss.vx = 0
-			if boss.state == "charge":
-				boss.state = "idle"; boss.state_t = 0.5
+			if boss.state == "chase" and absf(dist) > 24.0 and signf(dist) == signf(boss.vx):
+				boss.vy = -375.0
+				boss.on_ground = false
+				synth.play("jump")
+			else:
+				boss.vx = 0
+				if boss.state == "charge":
+					boss.state = "idle"; boss.state_t = 0.5
 	boss.prev_y = boss.y
 	move_and_collide(boss, lvl, dt)
 	if boss.fell_out or boss.y > lvl["height"] * TILE + 40:
@@ -1478,6 +1502,9 @@ func choose_boss_action(boss: Boss, p: Player) -> void:
 	boss.dir = -1 if dist < 0 else 1
 	if boss.hp <= 4:
 		boss.angry = true
+	if boss.kind == "crow":
+		boss.state = "chase"; boss.state_t = 1.95 if boss.angry else 1.65
+		return
 	var r := randf()
 	if abs(dist) > 120 and r < 0.35:
 		boss.state = "charge"; boss.state_t = 1.2 if boss.angry else 0.9
@@ -2382,7 +2409,7 @@ func draw_enemy(e: Enemy, time: float) -> void:
 func draw_boss(b: Boss, time: float) -> void:
 	if b.invuln > 0 and int(b.invuln * 10) % 2 == 0:
 		return
-	var t := int(time * 4) % 2 + 1
+	var t := int(time * (9 if b.state == "chase" else 4)) % 2 + 1
 	var l := "l" if b.dir < 0 else ""
 	var key := "bb_%s%d%s" % [b.kind, t, l]
 	if not S.has(key):

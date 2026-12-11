@@ -852,6 +852,10 @@ func audit_fix_checks() -> void:
 		b = g.boss
 		g.boss_active = true
 		b.state = "throw"; b.state_t = 0.0
+		if level == 3:
+			m.update_boss(g, m.DT)
+			check("level 4 never throws even if given a throw state", g.projectiles.is_empty() and b.state == "chase")
+			continue
 		m.update_boss(g, m.DT)
 		var expected: int = level + 1 if level < 3 else 1
 		var correct_burst: bool = g.projectiles.size() == 1
@@ -880,6 +884,43 @@ func audit_fix_checks() -> void:
 			m.damage_boss(g, b, 1, p)
 			m.update_boss(g, m.DT)
 			check("level %d boss defeat removes shots and unlocks the exit" % (level + 1), not b.alive and g.projectiles.is_empty() and g.exit != null and not g.exit["locked"] and (g.gate_tx < 0 or g.gate_open))
+
+	# The crow pursues through turns and hops rather than using projectiles.
+	start(1, 3)
+	g = m.game
+	p = g.players[0]
+	b = g.boss
+	g.boss_active = true
+	p.invuln = 99.0
+	b.x = 2410.0; b.y = 160.0; b.on_ground = true
+	p.x = b.x + 64.0; p.y = 160.0
+	m.choose_boss_action(b, p)
+	var chase_ok: bool = b.state == "chase" and b.state_t > 1.5
+	for j in 7:
+		m.update_boss(g, m.DT)
+	chase_ok = chase_ok and b.vx > 90
+	p.x = b.x - 58.0
+	for j in 15:
+		m.update_boss(g, m.DT)
+	check("level 4 keeps chasing and reverses after the player passes", chase_ok and b.dir == -1 and b.vx < -25)
+	# Choose every attack over a spread of positions and both health phases.
+	var always_chase := true
+	for hp in [7, 4]:
+		b.hp = hp
+		for j in 90:
+			p.x = b.x + (j - 45) * 4.0
+			m.choose_boss_action(b, p)
+			always_chase = always_chase and b.state == "chase"
+	check("level 4 uses chase in both health phases, not ordinary attacks", always_chase and b.angry)
+	b.x = 2410.0; b.y = 162.0; b.vx = 0.0; b.vy = 0.0; b.on_ground = true
+	p.x = b.x + 64.0; p.y = 123.0; p.on_ground = true
+	m.update_boss(g, m.DT)
+	check("level 4 hops toward a player on a higher rooftop", b.vy < -300.0 and b.state == "chase")
+	b.x = 2410.0; b.y = 162.0; b.vx = 0.0; b.vy = 0.0; b.on_ground = true; b.state_t = 0.0
+	m.update_boss(g, m.DT)
+	check("level 4 allows a brief pause between pursuits", b.state == "idle" and b.state_t >= 0.35 and b.vx == 0)
+	m.damage_boss(g, b, 1, p)
+	check("level 4 is interruptible with a hit", b.state == "stunned" and b.hp == 3 and g.projectiles.is_empty())
 
 	# Bug 5: respawn (pit fall) resets stale action/movement timers
 	start(1, 0)
