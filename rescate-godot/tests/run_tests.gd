@@ -269,6 +269,7 @@ func run() -> void:
 	door_key_checks()
 	boss_gate_checks(0)
 	boss_gate_checks(1)
+	fortress_route_checks()
 	key1_box_checks()
 
 	print("\n".join(results))
@@ -393,6 +394,29 @@ func web_progress_checks() -> void:
 	check("browser progress keeps the highest available level", m.unlocked == 5)
 	m.unlocked = old_unlocked
 	m.go_menu()
+
+func fortress_route_checks() -> void:
+	var level = m.load_level(9)
+	var pits_ok := true
+	for x in [60, 61, 62, 63, 86, 87, 88, 89]:
+		pits_ok = pits_ok and m.tile_at(level.level, x, 12) == "." and m.tile_at(level.level, x, 13) == "."
+	for x in [59, 64, 85, 90]:
+		pits_ok = pits_ok and m.is_solid(m.tile_at(level.level, x, 12))
+	check("Fortaleza has two four-tile pits with solid approaches and landings", pits_ok)
+	var horizontal := false
+	var vertical := false
+	for platform in level.platforms:
+		horizontal = horizontal or (platform.base_x == 60 * 16 and platform.base_y == 9 * 16 and platform.axis == "h")
+		vertical = vertical or (platform.base_x == 86 * 16 and platform.base_y == 9 * 16 and platform.axis == "v")
+	check("Fortaleza pits have horizontal and vertical moving platforms", horizontal and vertical)
+	var sentries := {}
+	for enemy in level.enemies:
+		sentries[Vector2i(int(enemy.x / 16), int(enemy.y / 16))] = enemy.type
+	check("Fortaleza has all four new sentries", sentries.get(Vector2i(51, 10)) == "beetle"
+		and sentries.get(Vector2i(74, 6)) == "bat" and sentries.get(Vector2i(102, 9)) == "mole"
+		and sentries.get(Vector2i(119, 10)) == "jumper")
+	check("Fortaleza keeps the Baron's original three phases and 12 opening HP",
+		level.boss.kind == "baron" and level.boss.phases == 3 and level.boss.hp == 12)
 
 # Bugs found by tests/fuzz.gd; each check keeps one of them fixed.
 func box_in_wall(lvl: Dictionary, r: Rect2) -> bool:
