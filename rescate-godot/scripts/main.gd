@@ -2017,10 +2017,7 @@ func render() -> void:
 		render_menu_background()
 	ox = 0; oy = 0
 	match state:
-		"menu":
-			draw_main_menu()
-			if build_version != "":
-				text("VER: " + build_version, frame_width - 6, 5, "#e4d7b7", 1, 2)
+		"menu": draw_main_menu()
 		"levelselect": draw_level_select()
 		"intro": draw_intro()
 		"story": draw_story(show_level)
@@ -2488,6 +2485,11 @@ func draw_main_menu() -> void:
 			help_lines.append("MANDO TACTIL: J1   J2: teclado o mando")
 	for i in help_lines.size():
 		PixelFont.draw_mini(fb, help_lines[i], int(frame_width / 2.0), top + 144 + i * 9, Art.C("#c8c8d8" if i < 3 else "#a8a8b8"), 1)
+	draw_menu_version(frame_width / 2.0, top + 149 + help_lines.size() * 9)
+
+func draw_menu_version(center: float, y: float) -> void:
+	if not build_version.is_empty():
+		text("VER: " + build_version, center, y, "#e4d7b7", 1, 1)
 
 func draw_phone_options(items: Array, center: float, top: float, width: int) -> void:
 	for i in items.size():
@@ -2508,7 +2510,8 @@ func draw_phone_main_menu() -> void:
 	var panel_x := frame_width * 0.72 if wide else center
 	var items := menu_items()
 	var panel_height := 10 + items.size() * 22
-	var block_height := 89 + panel_height + 34 if tall else 58 + panel_height
+	var version_space := 10 if not build_version.is_empty() else 0
+	var block_height := (89 + panel_height + 34 if tall else 58 + panel_height) + version_space
 	var top := maxf(4, (frame_height - block_height) / 2.0)
 	var panel_y := (frame_height - panel_height) / 2.0 if wide else top + (89 if tall else 58)
 	var logo_y := panel_y - 6 if wide else top
@@ -2521,10 +2524,13 @@ func draw_phone_main_menu() -> void:
 		text("LA BELLOTA DE ÁMBAR", logo_x, logo_y + 44, "#f8e8c0", 1, 1)
 	draw_panel(panel_x - width / 2.0, panel_y, width, panel_height)
 	draw_phone_options(items, panel_x, panel_y + 8, width)
+	var footer_y := panel_y + panel_height + 8
 	if tall or wide:
 		var help_y := logo_y + 68 if wide else panel_y + panel_height + 10
 		text("A: SALTAR / ELEGIR", logo_x, help_y, "#f8f0ff", 1, 1)
 		text("B: CAJAS / VOLVER", logo_x, help_y + 12, "#f8f0ff", 1, 1)
+		footer_y = maxf(footer_y, help_y + 24)
+	draw_menu_version(logo_x if wide else center, footer_y)
 
 func draw_level_select() -> void:
 	var top := layout_offset.y
