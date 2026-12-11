@@ -13,6 +13,7 @@ const MAX_FALL := 620.0
 const DT := 1.0 / 60.0
 const BOSS_BURST_GAP := 0.28
 const ROBOT_NUT_FAN := [Vector2(166, -112), Vector2(148, -190), Vector2(130, -268)]
+const ROBOT_NUT_RANGE_SCALE := 1.25
 const ROBOT_FAN_RECOVERY := 1.36
 const CROW_CHASE_SPEED := 92.0
 const CROW_CHASE_ANGRY_SPEED := 102.0
@@ -1442,7 +1443,7 @@ func update_boss(g: Game, dt: float) -> void:
 				boss.dir = d
 				if boss.kind == "robot":
 					for lane in ROBOT_NUT_FAN:
-						g.projectiles.append({"x": boss.x + 9, "y": boss.y + 8, "vx": d * lane.x, "vy": lane.y, "w": 10, "h": 10, "dead": false, "sprite": "steel_nut"})
+						g.projectiles.append({"x": boss.x + 9, "y": boss.y + 8, "vx": d * lane.x * ROBOT_NUT_RANGE_SCALE, "vy": lane.y, "w": 10, "h": 10, "dead": false, "sprite": "steel_nut"})
 					boss.state = "idle"; boss.state_t = ROBOT_FAN_RECOVERY
 				else:
 					g.projectiles.append({"x": boss.x + 10, "y": boss.y + 8, "vx": d * (200.0 if boss.angry else 160.0), "vy": -260.0, "w": 10, "h": 10, "dead": false})

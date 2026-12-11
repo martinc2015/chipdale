@@ -864,6 +864,12 @@ func audit_fix_checks() -> void:
 			for shot in fan:
 				angles[shot["vy"] / absf(shot["vx"])] = true
 			check("Robot nuts fly in three distinct forward directions", angles.size() == 3 and fan.all(func(shot): return signf(shot["vx"]) == b.dir))
+			var previous_speed := [166.0, 148.0, 130.0]
+			var same_arc := [-112.0, -190.0, -268.0]
+			var range_ok: bool = fan.size() == 3
+			for i in fan.size():
+				range_ok = range_ok and is_equal_approx(absf(fan[i]["vx"]), previous_speed[i] * 1.25) and is_equal_approx(fan[i]["vy"], same_arc[i])
+			check("Robot nuts travel 25 percent farther in the same flight time", range_ok)
 			var rest: bool = b.state_t >= 1.3
 			for j in 25:
 				m.update_boss(g, m.DT)
