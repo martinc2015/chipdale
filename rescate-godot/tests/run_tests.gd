@@ -266,7 +266,82 @@ func baron_transform_checks() -> void:
 	wait_playing()
 	check("Continue resumes the same transformation without resetting it", m.game == g and b.phase == 2 and b.hp == 8 and b.state == "transform")
 
+func alley_meteor_checks() -> void:
+	m.meteor_rng.seed = 20261212
+	var times := {}
+	var places := {}
+	var reached := true
+	for trial in 12:
+		var g = m.load_level(1)
+		g.time = g.meteor.due
+		times[g.time] = true
+		m.update_meteor(g, m.DT)
+		reached = reached and g.meteor.phase == "warning"
+		places[g.meteor.target] = true
+	check("Callejón always schedules one visible meteor, with variable timing and location",
+		reached and times.size() > 4 and places.size() > 3 and m.load_level(0).meteor == null and m.load_level(2).meteor == null,
+		"(warned=%s, times=%d, places=%s)" % [reached, times.size(), places.keys()])
+	var g = m.load_level(1)
+	m.game = g
+	m.state = "playing"
+	g.time = g.meteor.due
+	m.update_meteor(g, m.DT)
+	var meteor = g.meteor
+	var target: Vector2 = meteor.target
+	var warned: float = meteor.remaining
+	var p = g.players[0]
+	var hearts: int = p.lives
+	var lives: int = p.attempts
+	p.x = target.x - 8.0
+	p.y = target.y - 16.0
+	m.state = "paused"
+	for i in 70:
+		m.tick(false)
+	check("meteor warning freezes during pause", meteor.phase == "warning" and meteor.remaining == warned and p.lives == hearts)
+	m.state = "playing"
+	for i in 45:
+		m.update_meteor(g, m.DT)
+	check("meteor locks its warning marker and gives the player time to dodge",
+		meteor.phase == "warning" and meteor.target == target and p.lives == hearts)
+	for i in 210:
+		m.update_meteor(g, m.DT)
+	check("meteor hits once for one heart and then stops",
+		meteor.phase == "done" and meteor.touched.size() == 1 and p.lives == hearts - 1 and p.attempts == lives)
+	var dodge = m.load_level(1)
+	dodge.time = dodge.meteor.due
+	m.update_meteor(dodge, m.DT)
+	var runner = dodge.players[0]
+	var before: int = runner.lives
+	runner.x = dodge.meteor.target.x + 38.0
+	runner.y = dodge.meteor.target.y - 16.0
+	for i in 110:
+		m.update_meteor(dodge, m.DT)
+	check("stepping clear of the warning avoids damage", dodge.meteor.phase == "done" and runner.lives == before)
+	var covered := true
+	var original_view := Vector2i(m.frame_width, m.frame_height)
+	var original_phone: bool = m.phone_view_active
+	for size in [Vector2i(384, 224), Vector2i(224, 184), Vector2i(184, 224)]:
+		m.phone_view_active = size.x != 384
+		m.frame_width = size.x
+		m.frame_height = size.y
+		for tx in range(1, int(dodge.boss.x / m.TILE) - 4):
+			for ty in range(2, dodge.level["height"]):
+				var floor_tile: String = m.tile_at(dodge.level, tx, ty)
+				if (not m.is_solid(floor_tile) and floor_tile not in ["P", "-"]) or m.is_solid(m.tile_at(dodge.level, tx, ty - 1)):
+					continue
+				runner.x = tx * m.TILE
+				runner.y = ty * m.TILE - 16
+				for facing in [-1, 1]:
+					runner.dir = facing
+					m.update_camera(dodge, 1.0)
+					covered = covered and m.choose_meteor_target(dodge, dodge.meteor, dodge.players) != Vector2.INF
+	m.phone_view_active = original_phone
+	m.frame_width = original_view.x
+	m.frame_height = original_view.y
+	check("every standing camera position before the boss has a visible target on desktop and mobile", covered)
+
 func run() -> void:
+	m.meteor_rng.seed = 20261212
 	frames(5)
 	shot("00-menu")
 	check("menu shows", m.state == "menu")
@@ -522,6 +597,7 @@ func run() -> void:
 	laboratory_checks()
 	audit_regression_checks()
 
+	alley_meteor_checks()
 	print("\n".join(results))
 	print("RESULT: %d failed of %d" % [fails, results.size()])
 	quit(1 if fails > 0 else 0)

@@ -24,6 +24,12 @@ const CROW_CHASE_REST := 0.48
 const EXIT_SEQUENCE := 1.5
 const EXIT_OPEN_TIME := 0.36
 const EXIT_ENTER_END := 1.12
+const METEOR_MIN_TIME := 3.5
+const METEOR_MAX_TIME := 8.5
+const METEOR_WARNING := 0.9
+const METEOR_FALL := 0.36
+const METEOR_FLASH := 0.24
+const METEOR_RADIUS := 14.0
 const SAVE_PATH := "user://save.json"
 var save_path := SAVE_PATH   # tests point this at their own file so they never touch the player's save
 
@@ -155,6 +161,16 @@ class Item:
 			return Rect2(x + 1, y + 6, 14, 10)
 		return Rect2(x, y, 12, 12)
 
+class Meteor:
+	var due := 0.0
+	var phase := "waiting"
+	var remaining := 0.0
+	var sites := PackedVector2Array()
+	var target := Vector2.ZERO
+	var from_y := 0.0
+	var y := 0.0
+	var touched := {}
+
 class Game:
 	var index := 0
 	var level := {}
@@ -166,6 +182,7 @@ class Game:
 	var texts: Array = []
 	var platforms: Array = []
 	var projectiles: Array = []
+	var meteor: Meteor = null
 	var cam_x := 0.0
 	var cam_y := 0.0
 	var shake := 0.0
@@ -218,6 +235,7 @@ var msg_text := ""
 var msg_t := 0.0
 var clock := 0.0
 var fxr := RandomNumberGenerator.new()   # effects only: keeps gameplay randomness untouched
+var meteor_rng := RandomNumberGenerator.new()
 var manual := false    # tests drive the loop themselves
 
 var keys := {}
@@ -297,6 +315,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Input.joy_connection_changed.connect(on_joy_connection_changed)
 	fxr.randomize()
+	meteor_rng.randomize()
 	# desktop always runs fullscreen; the web build keeps its own canvas sizing
 	if not OS.has_feature("web"):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -609,6 +628,10 @@ func load_level(index: int) -> Game:
 	for i in num_players:
 		var p := Player.new(spawn.x + i * 18, spawn.y, i)
 		g.players.append(p)
+	if def["id"] == "alley":
+		g.meteor = Meteor.new()
+		g.meteor.due = meteor_rng.randf_range(METEOR_MIN_TIME, METEOR_MAX_TIME)
+		g.meteor.sites = meteor_sites(lvl)
 	return g
 
 func make_platform(x: float, y: float, axis: String, rng: float, spd: float) -> Dictionary:
@@ -899,9 +922,94 @@ func update_game(g: Game, dt: float) -> void:
 	update_enemies(g, dt)
 	update_boss(g, dt)
 	update_projectiles(g, dt)
+	update_meteor(g, dt)
 	update_items(g, dt)
 	update_particles(g, dt)
 	update_camera(g, dt)
+
+func meteor_surface(lvl: Dictionary, tx: int) -> int:
+	for ty in range(lvl["height"]):
+		var ch := tile_at(lvl, tx, ty)
+		if ch == "!" or ch in ["^", "~"]:
+			return -1
+		if is_solid(ch) or ch in ["P", "-"]:
+			return ty
+	return -1
+
+func meteor_sites(lvl: Dictionary) -> PackedVector2Array:
+	var sites := PackedVector2Array()
+	for tx in range(2, lvl["width"] - 2):
+		var ty := meteor_surface(lvl, tx)
+		# Stop at the first exposed roof or platform, never in a pit or at the gate.
+		if ty >= 3:
+			sites.append(Vector2(tx * TILE + TILE / 2.0, ty * TILE))
+	return sites
+
+func choose_meteor_target(g: Game, event: Meteor, players: Array) -> Vector2:
+	# Use the conservative logical camera even when desktop reveals extra scenery.
+	var w := float(frame_width if phone_view_active else W)
+	var h := float(frame_height if phone_view_active else H)
+	var visible := PackedVector2Array()
+	var near := PackedVector2Array()
+	for site in event.sites:
+		if site.x < g.cam_x + 20 or site.x > g.cam_x + w - 20 or site.y < g.cam_y + 10 or site.y > g.cam_y + h - 5:
+			continue
+		visible.append(site)
+		for p in players:
+			var offset_x: float = (site.x - p.box().get_center().x) * p.dir
+			if offset_x >= 24 and offset_x <= 120 and absf(site.y - p.box().end.y) <= 48:
+				near.append(site)
+				break
+	# Prefer the route ahead, but sometimes use another visible part of the alley.
+	var choices := near if not near.is_empty() and meteor_rng.randf() < 0.8 else visible
+	return Vector2.INF if choices.is_empty() else choices[meteor_rng.randi_range(0, choices.size() - 1)]
+
+func meteor_hit(g: Game, event: Meteor, area: Rect2) -> void:
+	for p in live_players(g):
+		if not event.touched.has(p.idx) and area.intersects(p.box()):
+			event.touched[p.idx] = true
+			hurt_player(g, p, event.target.x)
+
+func update_meteor(g: Game, dt: float) -> void:
+	var event := g.meteor
+	if event == null or event.phase == "done" or g.completed:
+		return
+	if event.phase == "waiting":
+		if g.time < event.due or g.boss_active:
+			return
+		var players := live_players(g)
+		if players.is_empty():
+			return
+		event.target = choose_meteor_target(g, event, players)
+		if event.target == Vector2.INF:
+			return  # keep the event pending until there is a visible, safe landing strip
+		event.phase = "warning"
+		event.remaining = METEOR_WARNING
+		synth.play("meteor_warn")
+		return
+	event.remaining = maxf(0.0, event.remaining - dt)
+	match event.phase:
+		"warning":
+			if event.remaining <= 0.0:
+				event.phase = "falling"
+				event.remaining = METEOR_FALL
+				event.from_y = minf(g.cam_y - 14.0, event.target.y - 110.0)
+				event.y = event.from_y
+		"falling":
+			var prev_y := event.y
+			var elapsed := 1.0 - event.remaining / METEOR_FALL
+			event.y = lerpf(event.from_y, event.target.y - 7.0, elapsed * (0.6 + 0.4 * elapsed))
+			meteor_hit(g, event, Rect2(event.target.x - 6, prev_y - 5, 12, event.y - prev_y + 10))
+			if event.remaining <= 0.0:
+				event.phase = "impact"
+				event.remaining = METEOR_FLASH
+				meteor_hit(g, event, Rect2(event.target.x - METEOR_RADIUS, event.target.y - 18, METEOR_RADIUS * 2, 18))
+				synth.play("hit")
+				spawn_burst(g, event.target.x, event.target.y - 3.0, "#ff9c38", 16)
+				spawn_burst(g, event.target.x, event.target.y - 2.0, "#ffe485", 7)
+		"impact":
+			if event.remaining <= 0.0:
+				event.phase = "done"
 
 func approach(v: float, target: float, amount: float) -> float:
 	return min(target, v + amount) if v < target else max(target, v - amount)
@@ -2541,6 +2649,7 @@ func render_game(g: Game) -> int:
 			text("P%d" % (p.idx + 1), p.x - ox + 8, p.y - oy - lift, "#f8d858" if p.idx == 0 else "#78d8f8", 1, 1)
 	for pr in g.projectiles:
 		blit(S[pr.get("sprite", "rock")], pr["x"], pr["y"])
+	draw_meteor(g)
 	for p in g.particles:
 		if p["life"] < 0.05:
 			continue
@@ -2573,6 +2682,33 @@ func render_game(g: Game) -> int:
 	return boss_bar_y
 
 const ITEM_GLOW := {"nut": ["#ffd060", 9, 0.26], "gem": ["#7af0ff", 12, 0.36], "heart": ["#ff7a9a", 11, 0.32]}
+
+func draw_meteor(g: Game) -> void:
+	var event := g.meteor
+	if event == null or g.completed or event.phase not in ["warning", "falling", "impact"]:
+		return
+	var x := event.target.x
+	var y := event.target.y
+	if event.phase == "impact":
+		var pulse := ceilf(event.remaining / METEOR_FLASH * 4.0) * 0.25
+		blit_c(Backdrop.glow(16, "#ff9735", 0.65 * pulse), x, y - 4.0)
+		WR(x - 9, y - 3, 18, 2, "#ffb54f")
+		return
+	var ink := "#ffe788" if fmod(event.remaining, 0.24) >= 0.12 else "#ff9d46"
+	WR(x - METEOR_RADIUS, y - 2, METEOR_RADIUS * 2, 2, ink)
+	WR(x - METEOR_RADIUS, y - 7, 2, 5, ink)
+	WR(x + METEOR_RADIUS - 2, y - 7, 2, 5, ink)
+	if event.phase == "warning":
+		var badge_y := maxf(y - 23, oy + 2)
+		WR(x - 4, badge_y, 8, 13, "#362335")
+		WR(x - 1, badge_y + 2, 2, 5, ink)
+		WR(x - 1, badge_y + 9, 2, 2, ink)
+		return
+	blit_c(Backdrop.glow(13, "#ff7433", 0.52), x, event.y - 5.0)
+	WR(x - 3, event.y - 19, 5, 15, "#e55b36")
+	WR(x - 1, event.y - 17, 3, 12, "#ffb248")
+	WR(x + 4, event.y - 15, 2, 7, "#ffd47a")
+	blit_c(S["alley_meteor"], x, event.y)
 
 func draw_life_gem(it: Item, time: float) -> void:
 	var bob := 0.0 if it.drop_to_y >= 0.0 else sin(time * 4 + it.t) * 2

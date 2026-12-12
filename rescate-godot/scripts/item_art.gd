@@ -81,6 +81,14 @@ static func _crimson_rock() -> Image:
 	_put(g, [[3, 2], [4, 2], [3, 3]], "w")
 	return _img(10, 10, g, {"o": "#461323", "r": "#d92943", "h": "#ff6670", "w": "#ffd0bd"})
 
+static func _alley_meteor() -> Image:
+	var g := {}
+	Art._disc(g, 6.5, 6.5, 5.6, 5.4, "m", "d")
+	Art._disc(g, 5.5, 4.5, 3.2, 2.4, "l")
+	_put(g, [[4, 3], [5, 3], [4, 4], [8, 7], [9, 8]], "w")
+	_put(g, [[4, 7], [5, 8], [7, 10], [8, 10], [10, 5]], "d")
+	return _img(14, 14, g, {"m": "#f17a39", "d": "#7e353c", "l": "#ffc060", "w": "#fff2a5"})
+
 static func _snowball() -> Image:
 	var g := {}
 	Art._disc(g, 5.0, 5.0, 4.8, 4.8, "o")
@@ -262,6 +270,7 @@ static func build(S: Dictionary) -> void:
 	S["dino_spit"] = _dino_spit()
 	S["crimson_rock"] = _crimson_rock()
 	S["fireball"] = _fireball()
+	S["alley_meteor"] = _alley_meteor()
 	S["snowball"] = _snowball()
 	S["lava"] = _lava()
 	S["lab_arc"] = LabArt.electric_plate()
