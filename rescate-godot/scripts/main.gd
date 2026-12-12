@@ -143,6 +143,7 @@ class Item:
 	var base_y := 0.0
 	var drop_to_y := -1.0
 	var pickup_ready := true
+	var landing_checked := false
 	var t := 0.0
 	var power := -620.0
 	var squash := 0.0
@@ -1686,6 +1687,41 @@ func gem_landing_y(lvl: Dictionary, tx: int, start_y: float) -> float:
 			return ty * TILE - 14.0
 	return -1.0
 
+func gem_landing_blocked_by_crate(g: Game, x: float, y: float, check_falling := false) -> bool:
+	var landing := Rect2(x, y, 12.0, 12.0)
+	for crate in g.crates:
+		if crate.dead or crate.carried:
+			continue
+		var box: Rect2 = crate.box()
+		if landing.intersects(box):
+			return true
+		if check_falling and not crate.on_ground and crate.vy > 0.0 and box.end.y <= y and y - box.end.y <= TILE * 4:
+			if landing.intersects(Rect2(box.position.x - 2, y, box.size.x + 4, box.size.y)):
+				return true
+	return false
+
+func gem_landing_beside_crate(g: Game, x: float, y: float, start_y: float, check_falling := false) -> Vector2:
+	var lvl: Dictionary = g.level
+	var fallback := Vector2(x, y)
+	for distance in range(1, TILE * 6 + 1):
+		for direction in [-1, 1]:
+			var candidate_x: float = x + distance * direction
+			if candidate_x < 2.0 or candidate_x > lvl["width"] * TILE - 14.0:
+				continue
+			var candidate_y := gem_landing_y(lvl, floori((candidate_x + 6.0) / TILE), start_y)
+			if candidate_y < 0.0:
+				continue
+			var space := Rect2(candidate_x, candidate_y, 12.0, 12.0)
+			if not box_free(lvl, space) or gem_landing_blocked_by_crate(g, candidate_x, candidate_y, check_falling):
+				continue
+			if tiles_overlapping(lvl, space).any(func(tile): return tile[2] == "S"):
+				continue
+			if candidate_y == y:
+				return Vector2(candidate_x, candidate_y)
+			if fallback.x == x:
+				fallback = Vector2(candidate_x, candidate_y)
+	return fallback
+
 func drop_boss_life_gem(g: Game, boss: Boss) -> Item:
 	var lvl: Dictionary = g.level
 	var death_x := clampf(boss.x, 2.0, lvl["width"] * TILE - 14.0)
@@ -1708,6 +1744,10 @@ func drop_boss_life_gem(g: Game, boss: Boss) -> Item:
 				target_y = landing
 	if target_y < 0.0:
 		target_y = start_y
+	if gem_landing_blocked_by_crate(g, x, target_y):
+		var nearby := gem_landing_beside_crate(g, x, target_y, start_y)
+		x = nearby.x
+		target_y = nearby.y
 	var gem := Item.new(x, minf(start_y, target_y), "life_gem")
 	gem.drop_to_y = target_y
 	gem.pickup_ready = false
@@ -1783,6 +1823,15 @@ func update_items(g: Game, dt: float) -> void:
 		it.y = it.base_y if it.type == "life_gem" and it.drop_to_y >= 0.0 else it.base_y + sin(it.t) * 2
 		if it.type == "life_gem" and not it.pickup_ready:
 			if is_equal_approx(it.base_y, it.drop_to_y):
+				# A thrown crate may fall into the clear spot while the reward is dropping.
+				if not it.landing_checked:
+					it.landing_checked = true
+					if gem_landing_blocked_by_crate(g, it.x, it.drop_to_y, true):
+						var safe_spot := gem_landing_beside_crate(g, it.x, it.drop_to_y, it.drop_to_y, true)
+						it.x = safe_spot.x
+						it.drop_to_y = safe_spot.y
+						if not is_equal_approx(it.base_y, it.drop_to_y):
+							continue
 				var occupied := g.players.any(func(p): return not p.dead and not p.out and p.box().intersects(it.box()))
 				if not occupied:
 					it.pickup_ready = true

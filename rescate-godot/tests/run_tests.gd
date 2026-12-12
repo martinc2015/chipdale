@@ -60,6 +60,8 @@ func check_boss_life_reward() -> void:
 		var attacker = g.players[0]
 		var picker = g.players[1]
 		var b = g.boss
+		# Isolate each reward here; crate-obstructed drops have their own checks.
+		g.crates.clear()
 		picker.attempts = remaining
 		picker.lives = 2
 		var before: int = g.items.size()
@@ -123,6 +125,51 @@ func check_boss_life_reward() -> void:
 	var art: Image = m.S["life_gem"]
 	var facet: Color = art.get_pixel(5, 4)
 	check("life diamond sprite is green and distinct from blue gems", facet.g > facet.r and facet.g > facet.b and art.get_data() != m.S["gem"].get_data())
+
+func boss_gem_crate_checks() -> void:
+	for fixture in [[5, 2306.833, 130.0, 162.0, [2305.0]], [7, 2392.833, 138.0, 178.0, [2374.617, 2390.117, 2400.45, 2401.0]]]:
+		var g = m.load_level(fixture[0])
+		var b = g.boss
+		b.x = fixture[1]
+		b.y = fixture[2]
+		g.crates.clear()
+		var clean = m.drop_boss_life_gem(g, b)
+		check("level %d clear floor keeps the original drop" % (g.index + 1),
+			is_equal_approx(clean.x, b.x) and is_equal_approx(clean.drop_to_y, fixture[3]))
+		for left in fixture[4]:
+			g.crates.append(m.Crate.new(left - 1.0, fixture[3] - 1.0))
+		var shifted = m.drop_boss_life_gem(g, b)
+		check("level %d gem clears every crate on the same floor" % (g.index + 1),
+			absf(shifted.x - clean.x) > 0.0 and absf(shifted.x - clean.x) <= 48.0
+			and is_equal_approx(shifted.drop_to_y, clean.drop_to_y)
+			and g.crates.all(func(c): return not c.box().intersects(Rect2(shifted.x, shifted.drop_to_y, 12, 12))))
+		var p = g.players[0]
+		var hearts: int = p.lives
+		g.items = [shifted]
+		for j in 90:
+			m.update_items(g, m.DT)
+		check("level %d gem stays put after landing" % (g.index + 1),
+			not shifted.dead and shifted.pickup_ready and shifted.y == shifted.drop_to_y and p.attempts == 5)
+		p.x = shifted.x
+		p.y = shifted.y
+		m.update_items(g, m.DT)
+		check("level %d picking up the gem grants just one extra attempt" % (g.index + 1),
+			shifted.dead and p.attempts == 6 and p.lives == hearts)
+
+	var tower = m.load_level(7)
+	var boss = tower.boss
+	boss.x = 2392.833; boss.y = 138.0
+	tower.crates.clear()
+	var drop = m.drop_boss_life_gem(tower, boss)
+	var above = m.Crate.new(drop.x - 1.0, drop.drop_to_y - 36.0)
+	above.vy = 120.0
+	tower.crates.append(above)
+	tower.items = [drop]
+	for j in 90:
+		m.update_items(tower, m.DT)
+	check("a falling crate entering the landing spot is avoided once before pickup",
+		drop.landing_checked and drop.pickup_ready and absf(drop.x - boss.x) >= 12.0
+		and is_equal_approx(drop.y, drop.drop_to_y))
 
 func baron_camera_checks() -> void:
 	var original_width: int = m.frame_width
@@ -1304,6 +1351,7 @@ func audit_fix_checks() -> void:
 			check("level %d boss defeat removes shots and unlocks the exit" % (level + 1), not b.alive and g.projectiles.is_empty() and g.exit != null and not g.exit["locked"] and (g.gate_tx < 0 or g.gate_open))
 
 	check_boss_life_reward()
+	boss_gem_crate_checks()
 	baron_transform_checks()
 	baron_camera_checks()
 
