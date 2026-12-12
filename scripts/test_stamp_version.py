@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from stamp_version import fingerprint_pack, format_version, select_pack, stamp_html
+from stamp_version import copy_fingerprinted_pack, fingerprint_pack, format_version, select_pack, stamp_html
 
 
 class VersionTests(unittest.TestCase):
@@ -43,6 +43,11 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(fingerprint_pack(root), first)
             legacy.write_bytes(b"otro juego")
             self.assertNotEqual(fingerprint_pack(root), first)
+            previous = root / "previous.pck"
+            previous.write_bytes(b"menu anterior")
+            name = copy_fingerprinted_pack(previous, root)
+            self.assertEqual((root / name).read_bytes(), b"menu anterior")
+            self.assertEqual(legacy.read_bytes(), b"otro juego")
 
     def test_loader_uses_fingerprinted_pack_from_same_release(self):
         src = 'const GODOT_CONFIG = {"executable":"index","fileSizes":{"index.pck":123,"index.wasm":456}};'
@@ -52,6 +57,9 @@ class VersionTests(unittest.TestCase):
         self.assertIn(f'"{filename}":123', out)
         self.assertIn('"executable":"index"', out)
         self.assertNotIn('"index.pck"', out)
+        rebuilt = select_pack(src, filename, 789)
+        self.assertIn(f'"{filename}":789', rebuilt)
+        self.assertNotIn(f'"{filename}":123', rebuilt)
         with self.assertRaises(ValueError):
             select_pack(src, '../index.pck')
 

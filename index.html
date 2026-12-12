@@ -112,7 +112,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1395448,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1548696,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -163,6 +163,25 @@ const engine = new Engine(GODOT_CONFIG);
 		initializing = false;
 	}
 
+	async function recoverMissingPack(err) {
+		const pack = GODOT_CONFIG.mainPack;
+		const next = new URL(window.location.href);
+		if (pack && !next.searchParams.has('chipdale-refresh')) {
+			try {
+				// An older cached HTML can point at a pack removed by a deploy.
+				const response = await fetch(pack, { method: 'HEAD', cache: 'no-store' });
+				if (response.status === 404) {
+					next.searchParams.set('chipdale-refresh', Date.now());
+					window.location.replace(next.href);
+					return;
+				}
+			} catch {
+				// Keep the loader error if the network is unavailable.
+			}
+		}
+		displayFailureNotice(err);
+	}
+
 	const missing = Engine.getMissingFeatures({
 		threads: GODOT_THREADS_ENABLED,
 	});
@@ -211,8 +230,13 @@ const engine = new Engine(GODOT_CONFIG);
 				}
 			},
 		}).then(() => {
+			const current = new URL(window.location.href);
+			if (current.searchParams.has('chipdale-refresh')) {
+				current.searchParams.delete('chipdale-refresh');
+				window.history.replaceState(window.history.state, '', current.href);
+			}
 			setStatusMode('hidden');
-		}, displayFailureNotice);
+		}, recoverMissingPack);
 	}
 }());
 		</script>

@@ -147,4 +147,4 @@ func run(frames_per_level: int) -> void:
 	for k in problems:
 		print("PROBLEM ", k, ": ", problems[k])
 	print("FUZZ DONE: %d problem kinds" % problems.size())
-	quit()
+	quit(0 if problems.is_empty() else 1)

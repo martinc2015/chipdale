@@ -19,7 +19,9 @@ y abrí `http://127.0.0.1:8060`.
 
 ## Versionado web
 
-El workflow `Versionar y publicar web` prepara el export al recibir un push a `main`.
+El workflow `Versionar y publicar web` ejecuta las pruebas nativas con Godot 4.7.2 y
+genera el PCK de Pages desde el código del commit. Si falla una prueba, no publica.
+El PCK de la raíz sigue disponible para jugar con un servidor estático local.
 La versión arranca en **1.000** en el commit que introduce el workflow y suma **0.001**
 por cada commit posterior incorporado al historial de `main`. Si un push incorpora
 varios commits, la versión avanza por todos ellos. Reejecutar el mismo commit no suma versión.
@@ -47,6 +49,8 @@ descomprimí la carpeta entera y ejecutá el `.exe` (el `.pck` tiene que quedar 
 | 1 jugador | Flechas o WASD | Z / Espacio | X / 1 / . |
 | J1 (2 jugadores) | WASD | F | G / 1 / . |
 | J2 (2 jugadores) | Flechas | K | L |
+
+La edición actual inicia en un jugador y oculta el selector cooperativo del menú.
 
 Abajo con una caja en mano: esconderse. Arriba + lanzar: tiro vertical.
 En el cartel de la puerta: entrá con el botón de salto.
@@ -86,7 +90,8 @@ tools\godot\Godot_v4.7.2-stable_win64_console.exe --headless --audio-driver Dumm
 tools\godot\Godot_v4.7.2-stable_win64_console.exe --headless --audio-driver Dummy --path rescate-godot -s tests/fuzz.gd
 ```
 
-Estado: 87 chequeos OK y fuzz sin problemas en los 10 niveles (1 y 2 jugadores).
+La suite valida reglas de juego, guardado y los 10 niveles. El fuzz recorre los mapas
+con uno y dos jugadores y devuelve un estado de error si detecta un problema.
 
 ## Nota sobre la subida a GitHub
 

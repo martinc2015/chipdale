@@ -8,6 +8,10 @@ const H := 224
 
 static var _cc := {}
 
+static func spatial_hash(x: int, y: int, salt: int) -> int:
+	var v := (x * 73856093) ^ (y * 19349663) ^ (salt * 83492791)
+	return absi(v) % 1000
+
 static func C(s: String) -> Color:
 	var c = _cc.get(s)
 	if c == null:

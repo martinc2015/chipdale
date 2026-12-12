@@ -517,6 +517,7 @@ func run() -> void:
 	volcano_checks()
 	key1_box_checks()
 	laboratory_checks()
+	audit_regression_checks()
 
 	print("\n".join(results))
 	print("RESULT: %d failed of %d" % [fails, results.size()])
@@ -741,9 +742,9 @@ func volcano_checks() -> void:
 	m.story_enabled = false
 	var forest = m.load_level(0)
 	var level = m.load_level(5)
-	check("Vulcano chapter names its mountains", Story.CHAPTERS[5][0] == "LAS MONTAÑAS DE VULCANO" and Story.CHAPTERS[5][1].contains("montañas de fuego") and not Story.CHAPTERS[5][1].contains("bosque"))
-	check("Vulcano chapter title fits desktop and phone cards", PixelFont.width(Story.CHAPTERS[5][0], 2) <= 340 and PixelFont.width(Story.CHAPTERS[5][0], 1) <= 224)
-	check("Vulcano is level 6 and level 1 remains the forest", m.SHORT_NAMES[5] == "Vulcano" and m.SHORT_NAMES[0] == "Jardín" and level.level["theme"] == "volcano" and forest.level["theme"] == "forest" and level.level["map"] != forest.level["map"])
+	check("Vulcano chapter names its mountains", Story.CHAPTERS["vulcano"][0] == "LAS MONTAÑAS DE VULCANO" and Story.CHAPTERS["vulcano"][1].contains("montañas de fuego") and not Story.CHAPTERS["vulcano"][1].contains("bosque"))
+	check("Vulcano chapter title fits desktop and phone cards", PixelFont.width(Story.CHAPTERS["vulcano"][0], 2) <= 340 and PixelFont.width(Story.CHAPTERS["vulcano"][0], 1) <= 224)
+	check("Vulcano is level 6 and level 1 remains the forest", m.level_select_label(5) == "Vulcano" and m.level_select_label(0) == "Jardín" and level.level["theme"] == "volcano" and forest.level["theme"] == "forest" and level.level["map"] != forest.level["map"])
 	var lava_ok := true
 	for first in [28, 59, 91, 122]:
 		for x in range(first, first + 4):
@@ -1560,3 +1561,136 @@ func key1_box_checks() -> void:
 	p.dir = 1
 	tap(KEY_1)
 	check("key 1 picks up crate (2P J1)", p.carrying != null)
+
+func collect_returned_crate_refs() -> Array[WeakRef]:
+	start(1)
+	var g = m.game
+	var p = g.players[0]
+	var c = m.Crate.new(p.x + 11.0, p.y - 3.0)
+	g.crates = [c]
+	m.try_pickup(g, p)
+	m.throw_crate(g, p, false, false)
+	check("a thrown crate credits its owner", c.owner == p)
+	m.try_pickup(g, p)
+	check("picking up the same crate clears the throw owner", p.carrying == c and c.owner == null)
+	return [weakref(p), weakref(c)]
+
+func audit_regression_checks() -> void:
+	var refs := collect_returned_crate_refs()
+	m.go_menu()
+	check("unloading the level frees the player and the recovered crate", refs[0].get_ref() == null and refs[1].get_ref() == null)
+
+	for explicit_jump in [false, true]:
+		start(1)
+		var g = m.game
+		var p = g.players[0]
+		frames(40)
+		var c = m.Crate.new(p.x, p.y - 20.0)
+		c.carried = true
+		p.carrying = c
+		p.throw_cd = m.DT * 0.5
+		g.crates = [c]
+		down(KEY_UP); down(KEY_X)
+		if explicit_jump:
+			down(KEY_SPACE)
+		frames(1)
+		up(KEY_UP); up(KEY_X); up(KEY_SPACE)
+		check("last cooldown frame throws upward with explicit jump=%s" % explicit_jump,
+			c.thrown and c.vy < 0.0 and (p.vy < -100.0) == explicit_jump)
+
+	m.pad_devices[0] = 8
+	m.pad_devices[1] = 9
+	m.pad_start_prev[0] = true
+	down("Pad0Right"); down("Pad0Act"); down("Pad1Left")
+	m.on_joy_connection_changed(8, false)
+	check("disconnect clears held controls, press edges and Start for that device",
+		not m.held(["Pad0Right"]) and not m.pressed(["Pad0Act"]) and not m.pad_start_prev[0] and m.held(["Pad1Left"]))
+	m.poll_gamepads()
+	check("poll with zero devices clears stale controls for remaining slots", not m.held(["Pad1Left"]))
+
+	start(1)
+	var g = m.game
+	var boss = g.boss
+	var p = g.players[0]
+	seed(1)
+	m.choose_boss_action(boss, p)
+	var expected: String = boss.state
+	seed(1)
+	g.shake = 1.0
+	m.render()
+	m.spawn_burst(g, 16, 16, "#ffffff")
+	var _cosmetic = m.Item.new(16, 16, "heart")
+	m.synth._render([[0, 0, 0.05, "noise", 0.08, 0.0]])
+	m.choose_boss_action(boss, p)
+	check("render, particles, item animation and audio leave boss RNG unchanged", boss.state == expected)
+
+	for level in [5, 6]:
+		var stage = m.load_level(level)
+		var player = stage.players[0]
+		var mp: Dictionary = stage.platforms.filter(func(platform): return platform["axis"] == "v")[0]
+		var top: float = mp["y"]
+		stage.platforms = [mp]
+		stage.enemies.clear()
+		var contacts := []
+		for delta in [-0.5, 0.5]:
+			mp["y"] = top + delta
+			mp["prev_y"] = top
+			player.x = mp["x"] + 12.0; player.y = top - player.by - player.bh - 2.0
+			player.vy = 300.0
+			m.update_player(stage, player, m.read_input(m.CONTROLS_1P), m.DT)
+			contacts.append(player.on_ground and is_equal_approx(player.box().end.y, float(mp["y"])))
+			for thrown in [false, true]:
+				var c = m.Crate.new(mp["x"] + 12.0, top - 17.0)
+				c.thrown = thrown
+				c.vy = 300.0
+				stage.crates = [c]
+				m.update_crates(stage, m.DT)
+				contacts.append(c.on_ground and not c.thrown and is_equal_approx(c.box().end.y, float(mp["y"])))
+			stage.crates.clear()
+		check("level %d elevator consistently supports player, resting and thrown crate" % (level + 1), not contacts.has(false), str(contacts))
+
+	var old_path: String = m.save_path
+	m.save_path = "user://audit_regression_save.json"
+	m.unlocked = 1
+	var file := FileAccess.open(m.save_path, FileAccess.WRITE)
+	file.store_string('{"unlocked": [], "muted": true}')
+	file.close()
+	m.load_save()
+	check("invalid level does not prevent valid sound setting from loading", m.unlocked == 1 and m.synth.muted)
+	file = FileAccess.open(m.save_path, FileAccess.WRITE)
+	file.store_string('{"unlocked": 7, "muted": "false"}')
+	file.close()
+	m.load_save()
+	check("valid level is preserved while invalid sound value is ignored", m.unlocked == 7 and m.synth.muted)
+	m.unlocked = 5
+	m.synth.set_muted(false)
+	m.write_save()
+	var saved = JSON.parse_string(FileAccess.get_file_as_string(m.save_path))
+	check("stale session setting change preserves higher saved progress", saved is Dictionary and saved.get("unlocked") == 7 and saved.get("muted") == false)
+	check("the replacement leaves no pending save behind", not Array(DirAccess.get_files_at("user://")).any(func(name): return name.begins_with("audit_regression_save.json.")))
+	DirAccess.remove_absolute(m.save_path)
+	m.save_path = old_path
+
+	var baked := load(Synth.BAKED_MUSIC_PATH)
+	var audio_differences := []
+	for track in Synth.EPIC:
+		var expected_stream: AudioStreamWAV = m.synth._render_epic(Synth.EPIC[track])
+		var actual: AudioStreamWAV = baked.get_meta(track) if baked.has_meta(track) else null
+		if actual == null or actual.data != expected_stream.data or actual.loop_begin != expected_stream.loop_begin or actual.loop_end != expected_stream.loop_end:
+			audio_differences.append(track)
+	check("all mobile tracks match generated PCM and loop points", audio_differences.is_empty(), str(audio_differences))
+	check("Crimson track loops after its intro", baked.has_meta("crimson_shift") and baked.get_meta("crimson_shift").loop_begin == roundi(m.BARON_TRANSFORM_TIME * Synth.RATE))
+
+	var expected_ids := ["garden", "alley", "workshop", "rooftops", "sewer", "vulcano", "mountain", "clocktower", "laboratory", "fortress"]
+	var catalog_errors := []
+	for def in GameData.LEVELS:
+		var rows: Array = def.get("map", [])
+		var id: String = def.get("id", "")
+		var kind: String = def.get("boss", "")
+		var rectangular: bool = not rows.is_empty() and not rows[0].is_empty() and rows.all(func(row): return row.length() == rows[0].length())
+		if not rectangular or not Story.CHAPTERS.has(id) or not Story.BOSS_TALK.has(kind) or not m.BOSS_SPECS.has(kind):
+			catalog_errors.append(id)
+		if not Synth.EPIC.has(def.get("music", "")) or def.get("short_name", "").is_empty():
+			catalog_errors.append(id + ": music or name")
+	check("level IDs preserve progression and each level has map, chapter, guardian and music",
+		catalog_errors.is_empty() and GameData.LEVELS.map(func(def): return def["id"]) == expected_ids and Story.CHAPTERS.size() == expected_ids.size(), str(catalog_errors))

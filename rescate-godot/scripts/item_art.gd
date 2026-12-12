@@ -219,12 +219,6 @@ static func _ui_heart(col: String, dark: String, empty: bool) -> Image:
 	var img := _img(9, 9, g, {"r": col, "d": dark, "w": "#ffffff", "e": "#3a3448"})
 	return img
 
-static func _clock() -> Image:
-	var g := {}
-	Art._disc(g, 4.5, 4.5, 3.6, 3.6, "f")
-	_put(g, [[4, 2], [4, 3], [4, 4], [5, 4], [6, 4]], "h")
-	return _img(9, 9, g, {"f": "#e8e8f0", "h": "#2a2a3a"})
-
 static func _steel_nut() -> Image:
 	var img := Art.new_img(10, 10)
 	const PIXELS := [
@@ -291,7 +285,6 @@ static func build(S: Dictionary) -> void:
 	S["ui_heart"] = _ui_heart("#ff5a7a", "#c8304e", false)
 	S["ui_heart2"] = _ui_heart("#5ad0f8", "#2a88c0", false)
 	S["ui_heart_empty"] = _ui_heart("", "", true)
-	S["ui_clock"] = _clock()
 	# face icons cut from the idle frames (head and ears)
 	for skin in ["hero", "hero2"]:
 		if S.has(skin + "_idle_r"):

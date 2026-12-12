@@ -11,10 +11,6 @@ const OUT := "#1c1424"
 static func R(img: Image, x: float, y: float, w: float, h: float, col: String) -> void:
 	Art.R(img, x, y, w, h, col)
 
-static func _h(x: int, y: int, s: int) -> int:
-	var v := (x * 73856093) ^ (y * 19349663) ^ (s * 83492791)
-	return absi(v) % 1000
-
 # ------------------------------------------------------------------ shapes
 # filled ellipse drawn as horizontal spans
 static func ell(img: Image, cx: float, cy: float, rx: float, ry: float, col: String) -> void:
@@ -54,8 +50,8 @@ static func _make_sky(theme: String, height := H) -> Image:
 	# stars for night skies
 	if theme == "city" or theme == "fortress":
 		for k in 70:
-			var sx := _h(k, 1, 7) * W / 1000
-			var sy := _h(k, 2, 7) * (height / 2) / 1000
+			var sx := Art.spatial_hash(k, 1, 7) * W / 1000
+			var sy := Art.spatial_hash(k, 2, 7) * (height / 2) / 1000
 			img.set_pixel(sx, sy, Color("#f8f0d0") if k % 3 else Color("#a8b0e0"))
 	return img
 
@@ -74,7 +70,7 @@ static func build_tiles(T: Dictionary) -> void:
 static func _noise_fill(g: Image, a: String, b: String, s: int, amount: int) -> void:
 	for y in 16:
 		for x in 16:
-			if _h(x, y, s) < amount:
+			if Art.spatial_hash(x, y, s) < amount:
 				g.set_pixel(x, y, Color(b))
 			else:
 				g.set_pixel(x, y, Color(a))
@@ -112,7 +108,7 @@ static func _tile(th: String, kind: String) -> Image:
 					R(g, 0, 0, 16, 5, "#58bc48")
 					R(g, 0, 5, 16, 1, "#2e8a30"); R(g, 0, 6, 16, 1, "#3e2410")
 					for x in 16:
-						var hh := _h(x, 0, 11) % 3
+						var hh := Art.spatial_hash(x, 0, 11) % 3
 						R(g, x, 3 + hh, 1, 2, "#3a9a3a")
 						if x % 3 == 0:
 							g.set_pixel(x, 0, Color("#a0e880"))
@@ -175,7 +171,7 @@ static func _bricks(g: Image, a: String, b: String, mortar: String, hi: String, 
 		var off := 0 if row % 2 == 0 else 4
 		var x := -off
 		while x < 16:
-			var col := a if _h(x + 20, y, 3) < 600 else b
+			var col := a if Art.spatial_hash(x + 20, y, 3) < 600 else b
 			R(g, maxf(0, x), y, minf(7, 16 - maxf(0, x)) if x >= 0 else 7 + x, minf(3, 16 - y), col)
 			if x >= 0:
 				R(g, x, y, minf(3, 16 - x), 1, hi)

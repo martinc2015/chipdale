@@ -6,6 +6,7 @@ const RATE := 22050
 const MASTER := 0.5
 const BAKED_MUSIC_PATH := "res://mobile_music.res"
 
+var noise_rng := RandomNumberGenerator.new()
 var sfx := {}
 var music := {}
 var pool: Array[AudioStreamPlayer] = []
@@ -76,6 +77,7 @@ const EPIC := {
 }
 
 func _ready() -> void:
+	noise_rng.randomize()
 	for i in 8:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -97,7 +99,7 @@ func _tone(buf: PackedFloat32Array, f1: float, f2: float, dur: float, wave: Stri
 		var env := (float(i) / attack) if i < attack else pow(0.0001, t)
 		var s := 0.0
 		if wave == "noise":
-			var r := randf() * 2.0 - 1.0
+			var r := noise_rng.randf() * 2.0 - 1.0
 			lp += (r - lp) * 0.5
 			s = r - lp * 0.6
 		else:

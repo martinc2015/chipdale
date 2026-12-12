@@ -9,6 +9,7 @@ const H := 224
 static var _grad := {}
 static var _grad_size := Vector2i.ZERO
 static var _big := {}
+static var visual_rng := RandomNumberGenerator.new()
 
 static func R(img: Image, x: float, y: float, w: float, h: float, col: String) -> void:
 	Art.R(img, x, y, w, h, col)
@@ -100,7 +101,7 @@ static func draw_scene(img: Image, scene: String, t: float, S: Dictionary) -> vo
 				var x := 90.0
 				var y := 0.0
 				while y < 120:
-					var nx := x + randf_range(-12, 12)
+					var nx := x + visual_rng.randf_range(-12, 12)
 					R(img, minf(x, nx), y, absf(nx - x) + 2, 12, "#ffffff")
 					x = nx; y += 12
 			# rain

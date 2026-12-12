@@ -99,15 +99,19 @@ def stamp_html(html: str, version: str, built_at: str, author: str = "") -> str:
 
 
 def fingerprint_pack(output: Path) -> str:
-    pack = output / "index.pck"
+    return copy_fingerprinted_pack(output / "index.pck", output)
+
+
+def copy_fingerprinted_pack(pack: Path, output: Path) -> str:
     digest = hashlib.sha256(pack.read_bytes()).hexdigest()[:16]
     name = f"index-{digest}.pck"
-    # Keep the stable filename available for an older cached HTML or local export.
-    shutil.copy2(pack, output / name)
+    destination = output / name
+    if not destination.exists():
+        shutil.copy2(pack, destination)
     return name
 
 
-def select_pack(html: str, filename: str) -> str:
+def select_pack(html: str, filename: str, pack_size: int | None = None) -> str:
     if not re.fullmatch(r"index-[a-f0-9]{16}\.pck", filename):
         raise ValueError("Nombre de paquete no válido")
     config = "const GODOT_CONFIG = {"
@@ -115,14 +119,22 @@ def select_pack(html: str, filename: str) -> str:
     if html.count(config) != 1 or html.count(key) != 1:
         raise ValueError("No se encontró la configuración esperada del juego")
     encoded = json.dumps(filename)
-    return html.replace(config, config + '"mainPack":' + encoded + ",", 1).replace(
-        key, encoded + ":", 1
-    )
+    if pack_size is None:
+        html = html.replace(key, encoded + ":", 1)
+    else:
+        if pack_size <= 0:
+            raise ValueError("Tamaño de paquete no válido")
+        html, count = re.subn(r'"index\.pck":\s*\d+', f"{encoded}:{pack_size}", html)
+        if count != 1:
+            raise ValueError("No se encontró el tamaño esperado del paquete")
+    return html.replace(config, config + '"mainPack":' + encoded + ",", 1)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--pack", type=Path, default=ROOT / "index.pck")
+    parser.add_argument("--previous-pack", type=Path)
     args = parser.parse_args()
 
     version = published_version()
@@ -136,11 +148,16 @@ def main() -> None:
         parser.error("--output debe ser un directorio vacío")
 
     for filename in PUBLIC_FILES:
-        shutil.copy2(ROOT / filename, output / filename)
+        source = args.pack if filename == "index.pck" else ROOT / filename
+        shutil.copy2(source, output / filename)
 
     html_path = output / "index.html"
     game_pack = fingerprint_pack(output)
-    html = select_pack(html_path.read_text(encoding="utf-8"), game_pack)
+    if args.previous_pack is not None:
+        copy_fingerprinted_pack(args.previous_pack, output)
+    html = select_pack(
+        html_path.read_text(encoding="utf-8"), game_pack, (output / game_pack).stat().st_size
+    )
     html_path.write_text(
         stamp_html(html, version, built_at, author_login()),
         encoding="utf-8",

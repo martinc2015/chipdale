@@ -16,32 +16,32 @@ const INTRO := [
 ]
 
 # chapter card for every level: title and a short dramatic line
-const CHAPTERS := [
-	["EL JARDÍN DE LOS GIGANTES", "Flores más altas que torres. Aquí empieza todo."],
-	["CALLEJÓN SIN LUNA", "Las calles de la ciudad nunca duermen."],
-	["EL TALLER DE HIERRO", "Engranajes que no perdonan a los distraídos."],
-	["AZOTEAS DEL VIENTO", "Un paso en falso y la ciudad te traga."],
-	["LAS CLOACAS", "Bajo la ciudad, algo se arrastra en la oscuridad."],
-	["LAS MONTAÑAS DE VULCANO", "Entre montañas de fuego, la lava corta el paso."],
-	["LA MONTAÑA BLANCA", "El frío no tiene piedad de los pequeños."],
-	["LA TORRE DEL RELOJ", "Cada segundo cuenta. El Barón lo sabe."],
-	["EL LABORATORIO", "Aquí nacieron los peores inventos del Barón."],
-	["LA FORTALEZA DEL BARÓN", "La Bellota de Ámbar está tan cerca que ya se siente su calor."],
-]
+const CHAPTERS := {
+	"garden": ["EL JARDÍN DE LOS GIGANTES", "Flores más altas que torres. Aquí empieza todo."],
+	"alley": ["CALLEJÓN SIN LUNA", "Las calles de la ciudad nunca duermen."],
+	"workshop": ["EL TALLER DE HIERRO", "Engranajes que no perdonan a los distraídos."],
+	"rooftops": ["AZOTEAS DEL VIENTO", "Un paso en falso y la ciudad te traga."],
+	"sewer": ["LAS CLOACAS", "Bajo la ciudad, algo se arrastra en la oscuridad."],
+	"vulcano": ["LAS MONTAÑAS DE VULCANO", "Entre montañas de fuego, la lava corta el paso."],
+	"mountain": ["LA MONTAÑA BLANCA", "El frío no tiene piedad de los pequeños."],
+	"clocktower": ["LA TORRE DEL RELOJ", "Cada segundo cuenta. El Barón lo sabe."],
+	"laboratory": ["EL LABORATORIO", "Aquí nacieron los peores inventos del Barón."],
+	"fortress": ["LA FORTALEZA DEL BARÓN", "La Bellota de Ámbar está tan cerca que ya se siente su calor."],
+}
 
 # what each guardian says before the fight, and the hero who answers
-const BOSS_TALK := [
-	[["mole", "¿Quién anda pisando MI jardín? ¡Fuera de aquí, enanos!"], ["nico", "Venimos por la Bellota de Ámbar. Apartate, Topo."]],
-	[["lizard", "¡Grrr! ¡Nadie cruza mi callejón!"], ["lila", "Entonces vas a tener que alcanzarnos."]],
-	[["robot", "OBJETIVO: DOS RATONES. ORDEN: ¡SALTAR ENCIMA!"], ["nico", "Error de cálculo, cacharro."]],
-	[["crow", "Todo lo que brilla es mío... ¡y ustedes brillan de miedo!"], ["lila", "Lo único que te vas a llevar es una caja por la cabeza."]],
-	[["rat", "Acá abajo mando yo. Nadie sale vivo de mis cloacas."], ["nico", "Nosotros sí. Pasando por arriba tuyo."]],
-	[["owl", "La caldera es mía. ¡Cinco llamas les cerrarán el paso!"], ["lila", "Esperaremos a que bajen y te devolveremos el fuego."]],
-	[["yeti", "¡GRRRAAAAH! ¡NADIE CRUZA LA MONTAÑA!"], ["nico", "...Bueno, eso quedó clarísimo."]],
-	[["clock", "Su tiempo... se ha... terminado."], ["lila", "Tu reloj atrasa, chatarra."]],
-	[["mad", "¡Ratones! ¡Justo lo que faltaba para mi gran experimento! ¡Ji, ji, ji!"], ["nico", "Nada de experimentos. Solo la Bellota."]],
-	[["baron", "Así que ustedes son los ratoncitos que desarmaron mi imperio."], ["lila", "Devolvé la Bellota de Ámbar, Barón."], ["baron", "¡Vengan a buscarla, si se atreven!"]],
-]
+const BOSS_TALK := {
+	"mole": [["mole", "¿Quién anda pisando MI jardín? ¡Fuera de aquí, enanos!"], ["nico", "Venimos por la Bellota de Ámbar. Apartate, Topo."]],
+	"lizard": [["lizard", "¡Grrr! ¡Nadie cruza mi callejón!"], ["lila", "Entonces vas a tener que alcanzarnos."]],
+	"robot": [["robot", "OBJETIVO: DOS RATONES. ORDEN: ¡SALTAR ENCIMA!"], ["nico", "Error de cálculo, cacharro."]],
+	"crow": [["crow", "Todo lo que brilla es mío... ¡y ustedes brillan de miedo!"], ["lila", "Lo único que te vas a llevar es una caja por la cabeza."]],
+	"rat": [["rat", "Acá abajo mando yo. Nadie sale vivo de mis cloacas."], ["nico", "Nosotros sí. Pasando por arriba tuyo."]],
+	"caldera": [["owl", "La caldera es mía. ¡Cinco llamas les cerrarán el paso!"], ["lila", "Esperaremos a que bajen y te devolveremos el fuego."]],
+	"yeti": [["yeti", "¡GRRRAAAAH! ¡NADIE CRUZA LA MONTAÑA!"], ["nico", "...Bueno, eso quedó clarísimo."]],
+	"clock": [["clock", "Su tiempo... se ha... terminado."], ["lila", "Tu reloj atrasa, chatarra."]],
+	"mad": [["mad", "¡Ratones! ¡Justo lo que faltaba para mi gran experimento! ¡Ji, ji, ji!"], ["nico", "Nada de experimentos. Solo la Bellota."]],
+	"baron": [["baron", "Así que ustedes son los ratoncitos que desarmaron mi imperio."], ["lila", "Devolvé la Bellota de Ámbar, Barón."], ["baron", "¡Vengan a buscarla, si se atreven!"]],
+}
 
 const ENDING := [
 	{"bg": "throne", "who": "baron", "text": "¡Imposible! ¡Derrotado por dos... RATONES!"},
@@ -63,7 +63,7 @@ static func speaker_name(who: String) -> String:
 # solo: only Nico is on the field, so he gives every answer
 static func boss_panels(index: int, solo := false) -> Array:
 	var out := []
-	for line in BOSS_TALK[mini(index, BOSS_TALK.size() - 1)]:
+	for line in BOSS_TALK[GameData.LEVELS[index]["boss"]]:
 		var who: String = "nico" if solo and line[0] == "lila" else line[0]
 		out.append({"bg": "game", "who": who, "text": line[1]})
 	return out

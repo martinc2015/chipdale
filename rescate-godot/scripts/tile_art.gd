@@ -12,10 +12,6 @@ const DEPTH := [0.0, 0.16, 0.3, 0.42]
 
 static var _cache := {}
 
-static func _h(x: int, y: int, s: int) -> int:
-	var v := (x * 73856093) ^ (y * 19349663) ^ (s * 83492791)
-	return absi(v) % 1000
-
 static func solid(ch: String) -> bool:
 	return ch == "#" or ch == "="
 
@@ -126,7 +122,7 @@ static func lip(th: String, flags: int, v: int) -> Image:
 		"forest":
 			var dark := Color("#2e8a30"); var mid := Color("#58bc48"); var hi := Color("#a0e880")
 			for x in range(x0, x1):
-				var hh := 1 + (_h(x + v * 20, 3, 5) % 3)
+				var hh := 1 + (Art.spatial_hash(x + v * 20, 3, 5) % 3)
 				for k in hh:
 					img.set_pixel(x, 4 - k, mid if k < hh - 1 else hi)
 				if img.get_pixel(x, 4 - hh).a == 0.0:
@@ -143,7 +139,7 @@ static func lip(th: String, flags: int, v: int) -> Image:
 		"mountain":
 			var snow := Color("#f4fbff"); var sh := Color("#c8dcf0")
 			for x in range(x0, x1):
-				var hh := 1 + (_h(x / 3 + v * 7, 9, 2) % 2)
+				var hh := 1 + (Art.spatial_hash(x / 3 + v * 7, 9, 2) % 2)
 				for k in hh:
 					img.set_pixel(x, 4 - k, snow)
 				img.set_pixel(x, 4 - hh, OUT)
@@ -396,14 +392,14 @@ static func build_level(lvl: Dictionary, T: Dictionary, S: Dictionary) -> Dictio
 					flags |= 2
 				if not solid(_at(lvl, tx, ty + 1)):
 					flags |= 4
-				var v := _h(tx, ty, 1) % 3
+				var v := Art.spatial_hash(tx, ty, 1) % 3
 				var ci := cell(T, th, kind, v, mini(depth, 3) if kind != "top" else 0, flags)
 				col.append([ci, x, y, opaque(ci)])
 				if depth == 0:
-					ov.append([lip(th, flags & 3, _h(tx, ty, 2) % 3), x - 2, y - 4])
-					var r := _h(tx, ty, 3)
+					ov.append([lip(th, flags & 3, Art.spatial_hash(tx, ty, 2) % 3), x - 2, y - 4])
+					var r := Art.spatial_hash(tx, ty, 3)
 					if r < 260 and flags & 3 == 0 and ty > 0 and not "SNGHCEBAMJXFLV&*^".contains(_at(lvl, tx, ty - 1)):
-						ov.append([ds[_h(tx, ty, 4) % ds.size()], x + 1 + (r % 6), y - 9])
+						ov.append([ds[Art.spatial_hash(tx, ty, 4) % ds.size()], x + 1 + (r % 6), y - 9])
 			else:
 				match ch:
 					"P", "-":

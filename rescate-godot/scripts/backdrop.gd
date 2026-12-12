@@ -401,7 +401,6 @@ static func _city() -> Dictionary:
 		k += 1
 	_rect(mid, 0, 112, LW, 28, mpal["shade"])
 	var near := _layer(80)
-	var nlights := []
 	for i in 5:
 		var lx := 40.0 + i * LW / 5.0
 		put(near, glow(24, "#ffe0a0", 0.32), lx + 4 - 24, 8 - 24 + 4)

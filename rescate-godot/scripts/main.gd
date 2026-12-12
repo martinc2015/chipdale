@@ -136,6 +136,7 @@ class Boss extends Body:
 		x = px; y = py; w = 28; h = 30; bx = 2; by = 2; bw = 24; bh = 28
 
 class Item:
+	static var visual_rng := RandomNumberGenerator.new()
 	var x := 0.0
 	var y := 0.0
 	var type := "nut"
@@ -148,7 +149,7 @@ class Item:
 	var power := -620.0
 	var squash := 0.0
 	func _init(px: float, py: float, tp: String) -> void:
-		x = px; y = py; type = tp; base_y = py; t = randf() * TAU
+		x = px; y = py; type = tp; base_y = py; t = visual_rng.randf() * TAU
 	func box() -> Rect2:
 		if type == "spring":
 			return Rect2(x + 1, y + 6, 14, 10)
@@ -259,18 +260,18 @@ const MENU_RIGHT := [KEY_RIGHT, KEY_D, "TouchRight", "Pad0Right", "Pad1Right"]
 const MENU_OK := [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_Z, KEY_F, KEY_K, "TouchJump", "Pad0Jump", "Pad1Jump"]
 const MENU_BACK := [KEY_ESCAPE, KEY_X, KEY_BACKSPACE, "TouchBox", "Pad0Act", "Pad1Act"]
 
-const BOSS_SPECS := [
-	{"name": "Topo Gruñón", "hp": 5, "phase": 1, "kind": "mole"},
-	{"name": "Dino del Callejón", "hp": 6, "phase": 1, "kind": "lizard", "shots": 2},
-	{"name": "Robot Saltarín", "hp": 6, "phase": 1, "kind": "robot"},
-	{"name": "Cuervo Ladrón", "hp": 7, "phase": 1, "kind": "crow"},
-	{"name": "Rata de Tubería", "hp": 7, "phase": 1, "kind": "rat"},
-	{"name": "Guardián de la Caldera", "hp": 8, "phase": 1, "kind": "caldera"},
-	{"name": "Yeti de Nieve", "hp": 8, "phase": 1, "kind": "yeti"},
-	{"name": "Autómata Guardián", "hp": 9, "phase": 1, "kind": "clock"},
-	{"name": "Científico Loco", "hp": 7, "phase": 1, "kind": "mad"},
-	{"name": "Barón Mapache", "hp": 8, "phase": 2, "kind": "baron"},
-]
+const BOSS_SPECS := {
+	"mole": {"name": "Topo Gruñón", "hp": 5, "phase": 1},
+	"lizard": {"name": "Dino del Callejón", "hp": 6, "phase": 1, "shots": 2},
+	"robot": {"name": "Robot Saltarín", "hp": 6, "phase": 1},
+	"crow": {"name": "Cuervo Ladrón", "hp": 7, "phase": 1},
+	"rat": {"name": "Rata de Tubería", "hp": 7, "phase": 1},
+	"caldera": {"name": "Guardián de la Caldera", "hp": 8, "phase": 1},
+	"yeti": {"name": "Yeti de Nieve", "hp": 8, "phase": 1},
+	"clock": {"name": "Autómata Guardián", "hp": 9, "phase": 1},
+	"mad": {"name": "Científico Loco", "hp": 7, "phase": 1},
+	"baron": {"name": "Barón Mapache", "hp": 8, "phase": 2},
+}
 const BARON_CRIMSON_HP := 8
 const BARON_GRAY_RANGE_SCALE := 1.15
 const BARON_CRIMSON_WINDUP := 0.65
@@ -289,12 +290,13 @@ const LAB_ORB_FAN := [
 ]
 const LAB_ORB_WINDUP := 0.44
 const LAB_ORB_RECOVERY := 0.68
-const SHORT_NAMES := ["Jardín", "Callejón", "Taller", "Azoteas", "Alcantarilla", "Vulcano", "Montaña", "Torre", "Laboratorio", "Fortaleza"]
 
 func _ready() -> void:
 	# keyboard/gamepad only: the mouse cursor stays visible and free to move,
 	# but it is never used for gameplay or menu input (no pointer picking anywhere)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Input.joy_connection_changed.connect(on_joy_connection_changed)
+	fxr.randomize()
 	# desktop always runs fullscreen; the web build keeps its own canvas sizing
 	if not OS.has_feature("web"):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -433,22 +435,45 @@ func pressed(list: Array) -> bool:
 			v = true
 	return v
 
-func read_input(ctrl: Dictionary, player: Player) -> Dictionary:
+func read_input(ctrl: Dictionary) -> Dictionary:
 	var up := held(ctrl["up"])
 	var act := pressed(ctrl["act"])
 	var arrow_jump: bool = ctrl["jump"].has(KEY_UP) and pressed([KEY_UP])
 	var other_jump := pressed(ctrl["jump"])
-	var throwing_up := up and act and player.carrying != null and player.throw_cd <= 0.0
 	return {
 		"left": held(ctrl["left"]), "right": held(ctrl["right"]), "up": up, "down": held(ctrl["down"]),
-		"jump_held": held(ctrl["jump"]), "jump": other_jump or (arrow_jump and not throwing_up), "act": act,
+		"jump_held": held(ctrl["jump"]), "jump": other_jump, "arrow_jump": arrow_jump, "act": act,
 	}
 
+const PAD_BUTTONS := ["Left", "Right", "Up", "Down", "Jump", "Act"]
 var pad_start_prev := [false, false]
+var pad_devices := [-1, -1]
+
+func clear_pad_slot(slot: int) -> void:
+	var prefix := "Pad%d" % slot
+	for button in PAD_BUTTONS:
+		var key: String = prefix + button
+		keys.erase(key)
+		just.erase(key)
+	pad_start_prev[slot] = false
+	pad_devices[slot] = -1
+
+func on_joy_connection_changed(device: int, connected: bool) -> void:
+	if not connected:
+		var slot := pad_devices.find(device)
+		if slot >= 0:
+			clear_pad_slot(slot)
+
 func poll_gamepads() -> void:
 	var pads := Input.get_connected_joypads()
-	for slot in min(2, pads.size()):
-		var d: int = pads[slot]
+	var previous_devices := pad_devices.duplicate()
+	for slot in pad_devices.size():
+		var d: int = pads[slot] if slot < pads.size() else -1
+		if d < 0 or pad_devices[slot] != d:
+			clear_pad_slot(slot)
+		if d < 0:
+			continue
+		pad_devices[slot] = d
 		var pre := "Pad%d" % slot
 		var ax := Input.get_joy_axis(d, JOY_AXIS_LEFT_X)
 		var ay := Input.get_joy_axis(d, JOY_AXIS_LEFT_Y)
@@ -459,9 +484,10 @@ func poll_gamepads() -> void:
 		set_key(pre + "Jump", Input.is_joy_button_pressed(d, JOY_BUTTON_A))
 		set_key(pre + "Act", Input.is_joy_button_pressed(d, JOY_BUTTON_B) or Input.is_joy_button_pressed(d, JOY_BUTTON_X))
 		var st := Input.is_joy_button_pressed(d, JOY_BUTTON_START)
-		if st and not pad_start_prev[slot] and (state == "playing" or state == "paused"):
+		var reassigned: bool = previous_devices.has(d) and previous_devices[slot] != d
+		if st and not pad_start_prev[slot] and not reassigned and (state == "playing" or state == "paused"):
 			toggle_pause()
-		elif st and not pad_start_prev[slot] and state == "story":
+		elif st and not pad_start_prev[slot] and not reassigned and state == "story":
 			end_story()
 		pad_start_prev[slot] = st
 
@@ -611,9 +637,6 @@ func enrich_level(g: Game) -> void:
 		g.enemies.append(Enemy.new(55 * TILE, 10 * TILE, "slime")); g.enemies.append(Enemy.new(120 * TILE, 10 * TILE, "beetle"))
 		g.enemies.append(Enemy.new(150 * TILE, 10 * TILE, "slime"))
 		g.items.append(Item.new(60 * TILE + 2, 5 * TILE, "gem")); g.items.append(Item.new(140 * TILE + 2, 6 * TILE, "gem"))
-		if g.index == 5:
-			for e in [[70, 4], [130, 4], [170, 5]]:
-				g.enemies.append(Enemy.new(e[0] * TILE, e[1] * TILE, "bat"))
 	elif th == "fortress":
 		plats = [[45, 8, "h", 64, 45], [95, 7, "v", 48, 35], [145, 8, "h", 56, 45]]
 		for e in [[35, "beetle"], [70, "jumper"], [110, "beetle"], [130, "jumper"]]:
@@ -623,7 +646,7 @@ func enrich_level(g: Game) -> void:
 		g.platforms.append(make_platform(p[0] * TILE, p[1] * TILE, p[2], p[3], p[4]))
 
 	# a boss on every level (the last one transforms once)
-	var spec: Dictionary = BOSS_SPECS[min(g.index, BOSS_SPECS.size() - 1)]
+	var spec: Dictionary = BOSS_SPECS[GameData.LEVELS[g.index]["boss"]]
 	var bxp: float = (lvl["width"] - 22) * TILE
 	# stand on the highest ground under any of the columns the boss covers
 	var byp := 6.0 * TILE
@@ -636,7 +659,7 @@ func enrich_level(g: Game) -> void:
 		byp = top * TILE - 32
 	var b := Boss.new(bxp, byp)
 	b.home_x = bxp; b.home_y = byp
-	b.name = spec["name"]; b.kind = spec["kind"]; b.hp = spec["hp"]; b.max_hp = spec["hp"]; b.phases = spec["phase"]
+	b.name = spec["name"]; b.kind = GameData.LEVELS[g.index]["boss"]; b.hp = spec["hp"]; b.max_hp = spec["hp"]; b.phases = spec["phase"]
 	b.shots_per_burst = spec.get("shots", 1)
 	g.boss = b
 	for c in [[6, 9], [10, 9], [14, 9], [4, 7], [20, 9]]:
@@ -804,7 +827,7 @@ func nearest_player(g: Game, x: float, y = null) -> Player:
 
 func spawn_burst(g: Game, x: float, y: float, col: String, n := 8) -> void:
 	for i in n:
-		g.particles.append({"x": x, "y": y, "vx": randf_range(-120, 120), "vy": randf_range(-220, -40), "life": randf_range(0.3, 0.8), "col": col, "size": randi_range(1, 3), "grav": 700.0})
+		g.particles.append({"x": x, "y": y, "vx": fxr.randf_range(-120, 120), "vy": fxr.randf_range(-220, -40), "life": fxr.randf_range(0.3, 0.8), "col": col, "size": fxr.randi_range(1, 3), "grav": 700.0})
 
 func spawn_dust(g: Game, x: float, y: float, n := 4) -> void:
 	var col := FX.dust_color(g.level["theme"])
@@ -864,7 +887,7 @@ func update_game(g: Game, dt: float) -> void:
 	update_platforms(g, dt)
 	for p in g.players:
 		var ctrl: Dictionary = CONTROLS_2P[p.idx] if g.players.size() > 1 else CONTROLS_1P
-		update_player(g, p, read_input(ctrl, p), dt)
+		update_player(g, p, read_input(ctrl), dt)
 		if game != g or state != "playing":
 			return
 		if g.completed:
@@ -980,7 +1003,9 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 	else:
 		p.vx = approach(p.vx, 0.0, (1800.0 if p.on_ground else 500.0) * dt)
 
-	if inp["jump"]:
+	var can_act: bool = inp["act"] and p.throw_cd <= 0.0
+	var throwing_up: bool = inp["up"] and can_act and p.carrying != null
+	if inp["jump"] or (inp.get("arrow_jump", false) and not throwing_up):
 		p.jump_buffer = 0.12
 	if p.on_ground:
 		p.coyote = 0.11
@@ -1037,16 +1062,9 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 			g.particles.append({"x": p.x + 8 - signf(p.vx) * 5, "y": p.y + 15, "vx": -signf(p.vx) * 20, "vy": -12.0, "life": life, "max": life,
 				"col": FX.dust_color(g.level["theme"]), "size": 2, "grav": 0.0, "shape": "puff", "r0": 1.0, "grow": 1.5})
 
-	var on_platform := false
-	for mp in g.platforms:
-		var pb := p.box()
-		var prev_feet := p.prev_y + p.by + pb.size.y
-		# land even when falling fast: compare where the feet were and are now
-		if p.vy >= 0 and pb.position.x < mp["x"] + mp["w"] and pb.end.x > mp["x"] and prev_feet <= mp["prev_y"] + 6 and pb.end.y >= mp["y"] - 2:
-			p.y = mp["y"] - p.by - pb.size.y
-			p.on_ground = true; p.vy = 0.0; p.coyote = 0.11; on_platform = true
-			p.x += mp["x"] - mp["prev_x"]
-			p.y += mp["y"] - mp["prev_y"]
+	var on_platform := land_on_moving_platform(g, p, 6.0, 2.0)
+	if on_platform:
+		p.coyote = 0.11
 
 	if on_tiles and not on_platform and not p.hit_hazard:
 		p.ground_t += dt
@@ -1068,7 +1086,7 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 		if not p.dead:
 			p.y -= 8
 
-	if inp["act"] and p.throw_cd <= 0:
+	if can_act:
 		if p.carrying != null:
 			throw_crate(g, p, inp["up"], inp["down"])
 		else:
@@ -1173,6 +1191,8 @@ func try_pickup(g: Game, p: Player) -> void:
 		if d < 30 and abs(dy) < 24 and (facing or below) and d < best_d:
 			best = c; best_d = d
 	if best != null:
+		# Clear attribution while carried to avoid retaining the previous thrower.
+		best.owner = null
 		p.carrying = best
 		best.carried = true; best.thrown = false; best.vx = 0; best.vy = 0
 		p.throw_cd = 0.08
@@ -1254,21 +1274,11 @@ func update_crates(g: Game, dt: float) -> void:
 						if abs(c.vx) < 40:
 							c.vx = 0; c.thrown = false
 						b = c.box()
-			if descending and not c.on_ground:
-				for mp in g.platforms:
-					if b.position.x >= mp["x"] + mp["w"] or b.end.x <= mp["x"] or prev_feet > mp["prev_y"] + 2.0 or b.end.y < mp["y"]:
-						continue
-					var landing_x: float = c.x + mp["x"] - mp["prev_x"]
-					var landing_y: float = mp["y"] - b.size.y - c.by
-					if not fits(g, c, landing_x, landing_y):
-						landing_x = c.x
-						if not fits(g, c, landing_x, landing_y):
-							continue
-					c.x = landing_x; c.y = landing_y
-					c.on_ground = true; c.vy = 0.0; c.vx *= 0.6
-					if absf(c.vx) < 40.0:
-						c.vx = 0.0; c.thrown = false
-					break
+			if descending and not c.on_ground and land_on_moving_platform(g, c, 2.0):
+				c.vx *= 0.6
+				if absf(c.vx) < 40.0:
+					c.vx = 0.0
+					c.thrown = false
 			if c.on_ground:
 				c.vx *= pow(0.02, dt)
 				if abs(c.vx) < 10:
@@ -1283,12 +1293,7 @@ func update_crates(g: Game, dt: float) -> void:
 			c.vx = approach(c.vx, 0, 400 * dt)
 			move_and_collide(c, lvl, dt)
 			c.hit_hazard = false
-			if c.vy >= 0:
-				for mp in g.platforms:
-					var cb: Rect2 = c.box()
-					if cb.position.x < mp["x"] + mp["w"] and cb.end.x > mp["x"] and c.prev_y + c.by + cb.size.y <= mp["prev_y"] + 6 and cb.end.y >= mp["y"]:
-						c.y = mp["y"] - c.by - cb.size.y; c.vy = 0; c.on_ground = true
-						c.x += mp["x"] - mp["prev_x"]
+			land_on_moving_platform(g, c, 6.0)
 			if c.fell_out or c.y > lvl["height"] * TILE + 80:
 				c.dead = true
 	# thrown crates hit enemies and the boss
@@ -1908,6 +1913,36 @@ func update_particles(g: Game, dt: float) -> void:
 		t["y"] -= 20 * dt
 	g.texts = g.texts.filter(func(t): return t["life"] > 0)
 
+# Different bodies keep their original corner tolerances. Resolve every
+# landing at the current top, because that already includes elevator motion.
+func land_on_moving_platform(g: Game, body: Body, previous_slack: float, approach_slack := 0.0) -> bool:
+	if body.vy < 0.0:
+		return false
+	var box := body.box()
+	var previous_feet := body.prev_y + body.by + box.size.y
+	for mp in g.platforms:
+		if box.position.x >= mp["x"] + mp["w"] or box.end.x <= mp["x"]:
+			continue
+		var previous_gap: float = previous_feet - mp["prev_y"]
+		var current_gap: float = box.end.y - mp["y"]
+		var already_supported := absf(previous_gap) < 0.01
+		if previous_gap > previous_slack:
+			continue
+		if not already_supported and (current_gap < -approach_slack or current_gap < previous_gap):
+			continue
+		var x: float = body.x + mp["x"] - mp["prev_x"]
+		var y: float = mp["y"] - body.by - box.size.y
+		if not fits(g, body, x, y):
+			x = body.x
+			if not fits(g, body, x, y):
+				continue
+		body.x = x
+		body.y = y
+		body.vy = 0.0
+		body.on_ground = true
+		return true
+	return false
+
 func update_platforms(g: Game, dt: float) -> void:
 	for mp in g.platforms:
 		mp["prev_x"] = mp["x"]; mp["prev_y"] = mp["y"]
@@ -1970,11 +2005,11 @@ func complete_level(g: Game, entrant: Player) -> void:
 	show_msg("¡Nivel completado!")
 
 # ------------------------------------------------------------------ flow
-func start_level(index: int, keep_stats := false, keep_attempts := false) -> void:
+func start_level(index: int, keep_stats := false) -> void:
 	var prev: Array = game.players if game != null else []
 	level_index = index
 	game = load_level(index)
-	if keep_stats or keep_attempts:
+	if keep_stats:
 		for p in game.players:
 			if p.idx < prev.size():
 				var old: Player = prev[p.idx]
@@ -1982,11 +2017,10 @@ func start_level(index: int, keep_stats := false, keep_attempts := false) -> voi
 				p.out = old.out or p.attempts <= 0
 				if p.out:
 					p.lives = 0
-				if keep_stats:
-					if not p.out and not old.dead and old.lives > 0:
-						p.lives = old.lives
-					p.score = old.score
-					p.nuts = old.nuts
+				if not p.out and not old.dead and old.lives > 0:
+					p.lives = old.lives
+				p.score = old.score
+				p.nuts = old.nuts
 	if game.players.all(func(p): return p.out):
 		show_game_over()
 		return
@@ -2224,14 +2258,24 @@ func draw_story(over_level: bool) -> void:
 	text("II saltar" if web_touch_enabled else "ESC saltar", frame_width - 8, 6, "#8a8aa0", 1, 2)
 
 # ------------------------------------------------------------------ save
+func read_save_file(path: String) -> Dictionary:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	var data = JSON.parse_string(f.get_as_text())
+	return data if data is Dictionary else {}
+
+func valid_saved_level(value: Variant) -> bool:
+	return (value is int or value is float) and value >= 1 and value <= GameData.LEVELS.size() and floorf(value) == value
+
 func load_save() -> void:
-	if not FileAccess.file_exists(save_path):
-		return
-	var f := FileAccess.open(save_path, FileAccess.READ)
-	var d = JSON.parse_string(f.get_as_text())
-	if d is Dictionary:
-		unlocked = clampi(int(d.get("unlocked", 1)), 1, GameData.LEVELS.size())
-		synth.set_muted(bool(d.get("muted", false)))
+	var data := read_save_file(save_path)
+	var level = data.get("unlocked")
+	if valid_saved_level(level):
+		unlocked = maxi(unlocked, int(level))
+	var muted = data.get("muted")
+	if muted is bool:
+		synth.set_muted(muted)
 
 func load_web_progress() -> void:
 	if not OS.has_feature("web"):
@@ -2269,9 +2313,21 @@ func save_web_progress(highest_level: int) -> void:
 	JavaScriptBridge.eval(script, true)
 
 func write_save() -> void:
-	var f := FileAccess.open(save_path, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify({"unlocked": unlocked, "muted": synth.muted}))
+	var saved = read_save_file(save_path).get("unlocked")
+	var highest := maxi(unlocked, int(saved)) if valid_saved_level(saved) else unlocked
+	var temp_path := "%s.%d.%d.tmp" % [save_path, OS.get_process_id(), Time.get_ticks_usec()]
+	var f := FileAccess.open(temp_path, FileAccess.WRITE)
+	if f == null:
+		push_warning("No se pudo preparar el guardado.")
+		return
+	f.store_string(JSON.stringify({"unlocked": highest, "muted": synth.muted}))
+	f.flush()
+	var write_error := f.get_error()
+	f.close()
+	# Keep the last valid save until its replacement is fully written.
+	if write_error != OK or DirAccess.rename_absolute(temp_path, save_path) != OK:
+		DirAccess.remove_absolute(temp_path)
+		push_warning("No se pudo guardar el progreso.")
 
 # ------------------------------------------------------------------ render
 var ox := 0.0
@@ -2374,8 +2430,8 @@ func render_game(g: Game) -> int:
 	draw_level_backdrop(lvl["theme"], cam_x, g.time)
 	var transforming: bool = g.boss != null and g.boss.state == "transform"
 	var shake_view := g.shake > 0 and not web_phone_view and not transforming
-	ox = cam_x - (randf_range(-2, 2) if shake_view else 0.0)
-	oy = cam_y - (randf_range(-2, 2) if shake_view else 0.0)
+	ox = cam_x - (fxr.randf_range(-2, 2) if shake_view else 0.0)
+	oy = cam_y - (fxr.randf_range(-2, 2) if shake_view else 0.0)
 	var x0 := int(cam_x / TILE) - 1
 	var x1 := int((cam_x + frame_width) / TILE) + 2
 	var y0 := int(cam_y / TILE) - 1
@@ -2813,7 +2869,7 @@ func draw_hud(g: Game) -> int:
 	text(cnt, x + 16, score_y + 5, "#f8d8a8")
 	text(sc, x + w2 - 5, score_y + 5, "#f8d858", 1, 2)
 	var chap := Story.roman(g.index)
-	var name: String = SHORT_NAMES[g.index].to_upper()
+	var name: String = GameData.LEVELS[g.index]["short_name"].to_upper()
 	var w3 := 5 + PixelFont.width(chap) + 6 + PixelFont.width(name) + 5
 	var x3 := frame_width - 3 - w3
 	var first_row_right := x + w2 + 3 if score_y == 3 else players_right
@@ -3017,13 +3073,14 @@ func draw_level_select() -> void:
 	text(hint, frame_width / 2.0, top + (173 if phone_view_active else 170), "#d8d8e8", 1, 1)
 
 func level_select_label(index: int) -> String:
-	return "LAB" if index == 8 else SHORT_NAMES[index]
+	var def: Dictionary = GameData.LEVELS[index]
+	return def.get("selector", def["short_name"])
 
 func draw_intro() -> void:
 	# epic chapter card: letterbox, roman numeral, title sliding in
 	var k: float = clampf((2.6 - intro_t) / 0.5, 0.0, 1.0)
 	var e := 1.0 - pow(1.0 - k, 3.0)
-	var ch: Array = Story.CHAPTERS[mini(level_index, Story.CHAPTERS.size() - 1)]
+	var ch: Array = Story.CHAPTERS[GameData.LEVELS[level_index]["id"]]
 	if phone_view_active:
 		draw_phone_intro(ch, e)
 		return
