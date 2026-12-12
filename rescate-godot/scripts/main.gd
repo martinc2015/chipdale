@@ -2688,21 +2688,28 @@ func put_ui(img: Image, x: float, y: float) -> void:
 func draw_hud(g: Game) -> int:
 	var x := 3
 	for p in g.players:
-		var reserve := "X%d" % p.attempts if phone_view_active and g.players.size() > 1 else "VIDAS %d" % p.attempts
-		var w: int = 22 + (34 if p.out else p.max_lives * 9 + PixelFont.width(reserve) + 4) + 3
+		var attempts := str(p.attempts)
+		var mark_x := x + 4 + PixelFont.width(attempts)
+		var face_x := mark_x + 9
+		var hearts_x := face_x + 18
+		var w: int = hearts_x - x + (31 if p.out else p.max_lives * 9) + 3
 		put_ui(FX.panel(w, 17), x, 3)
+		text(attempts, x + 3, 8, "#f8d858")
+		# A small x sits on the numeral's baseline, rather than using the full-height X glyph.
+		for i in 5:
+			Art.R(fb, mark_x + i, 10 + i, 1, 1, "#f8d858")
+			Art.R(fb, mark_x + 4 - i, 10 + i, 1, 1, "#f8d858")
 		var face: Image = S.get("ui_face_" + p.skin, null)
 		if face != null:
-			put_ui(face, x + 3, 5)
+			put_ui(face, face_x, 5)
 		if p.out:
-			text("FUERA", x + 22, 8, "#a8a8b8")
+			text("FUERA", hearts_x, 8, "#a8a8b8")
 		else:
 			for i in p.max_lives:
 				var icon: Image = S["ui_heart_empty"]
 				if i < p.lives:
 					icon = S["ui_heart"] if p.idx == 0 else S["ui_heart2"]
-				put_ui(icon, x + 21 + i * 9, 7)
-			text(reserve, x + 23 + p.max_lives * 9, 8, "#f8d858")
+				put_ui(icon, hearts_x + i * 9, 7)
 		x += w + 3
 	var nuts := 0
 	for p in g.players:
