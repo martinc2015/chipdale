@@ -279,7 +279,7 @@ func alley_meteor_checks() -> void:
 		reached = reached and g.meteor.phase == "warning"
 		places[g.meteor.target] = true
 	check("Callejón always schedules one visible meteor, with variable timing and location",
-		reached and times.size() > 4 and places.size() > 3 and m.load_level(0).meteor == null and m.load_level(2).meteor == null,
+		reached and times.size() > 4 and places.size() > 3 and m.load_level(0).meteor == null and m.load_level(3).meteor == null,
 		"(warned=%s, times=%d, places=%s)" % [reached, times.size(), places.keys()])
 	var g = m.load_level(1)
 	m.game = g
@@ -317,7 +317,28 @@ func alley_meteor_checks() -> void:
 	for i in 110:
 		m.update_meteor(dodge, m.DT)
 	check("stepping clear of the warning avoids damage", dodge.meteor.phase == "done" and runner.lives == before)
+	var workshop = m.load_level(2)
+	var impacts: Array[Vector2] = []
+	var impact_times: Array[float] = []
+	var last_phase := "waiting"
+	for i in 60 * 22:
+		workshop.time += m.DT
+		m.update_meteor(workshop, m.DT)
+		if workshop.meteor.phase == "impact" and last_phase != "impact":
+			impacts.append(workshop.meteor.target)
+			impact_times.append(workshop.time)
+		last_phase = workshop.meteor.phase
+	check("Taller schedules exactly two separated impacts and prefers distinct locations",
+		impacts.size() == 2 and impacts[0] != impacts[1] and impact_times[1] - impact_times[0] >= 3.0 and workshop.meteor.phase == "done",
+		str(impacts) + " at " + str(impact_times))
+
+	for index in [1, 2]:
+		meteor_view_checks(index)
+
+func meteor_view_checks(index: int) -> void:
 	var covered := true
+	var dodge = m.load_level(index)
+	var runner = dodge.players[0]
 	var original_view := Vector2i(m.frame_width, m.frame_height)
 	var original_phone: bool = m.phone_view_active
 	for size in [Vector2i(384, 224), Vector2i(224, 184), Vector2i(184, 224)]:
@@ -338,7 +359,7 @@ func alley_meteor_checks() -> void:
 	m.phone_view_active = original_phone
 	m.frame_width = original_view.x
 	m.frame_height = original_view.y
-	check("every standing camera position before the boss has a visible target on desktop and mobile", covered)
+	check("level %d standing cameras have a visible meteor target on desktop and mobile" % (index + 1), covered)
 
 func run() -> void:
 	m.meteor_rng.seed = 20261212
@@ -1209,7 +1230,7 @@ func backdrop_prop_checks() -> void:
 
 # The final door opens with Up and also with the jump keys (Enter, 0, Z...).
 func door_key_checks() -> void:
-	for key in [KEY_ENTER, KEY_0]:
+	for key in [KEY_ENTER, KEY_0, KEY_Z, KEY_SPACE, KEY_UP]:
 		m.go_menu()
 		start(1, 0)
 		var g2 = m.game
@@ -1223,8 +1244,10 @@ func door_key_checks() -> void:
 		frames(4)
 		p.x = g2.exit["x"]; p.y = g2.exit["y"] + 16; p.vy = 0
 		frames(3)
+		var floor_before: float = p.y + 16.0
 		down(key); frames(3); up(key)
-		check("final door opens with %s" % OS.get_keycode_string(key), g2.completed,
+		check("final door opens directly without a hop with %s" % OS.get_keycode_string(key),
+			g2.completed and is_equal_approx(g2.exit_from.y, floor_before) and is_zero_approx(p.vy),
 			"(state %s)" % m.state)
 		frames(120)
 		wait_playing()
@@ -1241,11 +1264,14 @@ func door_key_checks() -> void:
 	hero.x = g.exit["x"] - 5
 	hero.y = g.exit["y"] + 16
 	hero.vy = 0
+	var sill: float = hero.y + 16.0
 	var before_score: int = hero.score
 	m._on_web_touch(["jump", true])
 	frames(1)
 	m._on_web_touch(["jump", false])
-	check("touch jump starts exit without skipping the level", g.completed and m.game == g and g.exiting_player == hero and m.exit_gap(g) == 0)
+	check("touch jump starts exit without hopping or skipping the level",
+		g.completed and m.game == g and g.exiting_player == hero and m.exit_gap(g) == 0
+		and is_equal_approx(g.exit_from.y, sill) and is_zero_approx(hero.vy))
 	frames(24)
 	var closed_art: Image = m.S["door"]
 	var open_art: Image = m.S["door_15"]

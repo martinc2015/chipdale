@@ -24,12 +24,11 @@ const CROW_CHASE_REST := 0.48
 const EXIT_SEQUENCE := 1.5
 const EXIT_OPEN_TIME := 0.36
 const EXIT_ENTER_END := 1.12
-const METEOR_MIN_TIME := 3.5
-const METEOR_MAX_TIME := 8.5
 const METEOR_WARNING := 0.9
 const METEOR_FALL := 0.36
 const METEOR_FLASH := 0.24
 const METEOR_RADIUS := 14.0
+const METEOR_MIN_BREAK := 1.4
 const SAVE_PATH := "user://save.json"
 var save_path := SAVE_PATH   # tests point this at their own file so they never touch the player's save
 
@@ -163,10 +162,12 @@ class Item:
 
 class Meteor:
 	var due := 0.0
+	var queued: Array[float] = []
 	var phase := "waiting"
 	var remaining := 0.0
 	var sites := PackedVector2Array()
 	var target := Vector2.ZERO
+	var previous_target := Vector2.INF
 	var from_y := 0.0
 	var y := 0.0
 	var touched := {}
@@ -628,9 +629,14 @@ func load_level(index: int) -> Game:
 	for i in num_players:
 		var p := Player.new(spawn.x + i * 18, spawn.y, i)
 		g.players.append(p)
-	if def["id"] == "alley":
+	var windows: Array = def.get("meteor_windows", [])
+	if not windows.is_empty():
 		g.meteor = Meteor.new()
-		g.meteor.due = meteor_rng.randf_range(METEOR_MIN_TIME, METEOR_MAX_TIME)
+		var first: Vector2 = windows[0]
+		g.meteor.due = meteor_rng.randf_range(first.x, first.y)
+		for i in range(1, windows.size()):
+			var later: Vector2 = windows[i]
+			g.meteor.queued.append(meteor_rng.randf_range(later.x, later.y))
 		g.meteor.sites = meteor_sites(lvl)
 	return g
 
@@ -950,18 +956,24 @@ func choose_meteor_target(g: Game, event: Meteor, players: Array) -> Vector2:
 	var w := float(frame_width if phone_view_active else W)
 	var h := float(frame_height if phone_view_active else H)
 	var visible := PackedVector2Array()
+	var fresh := PackedVector2Array()
 	var near := PackedVector2Array()
 	for site in event.sites:
 		if site.x < g.cam_x + 20 or site.x > g.cam_x + w - 20 or site.y < g.cam_y + 10 or site.y > g.cam_y + h - 5:
 			continue
 		visible.append(site)
+		if absf(site.x - event.previous_target.x) < 24:
+			continue
+		fresh.append(site)
 		for p in players:
 			var offset_x: float = (site.x - p.box().get_center().x) * p.dir
 			if offset_x >= 24 and offset_x <= 120 and absf(site.y - p.box().end.y) <= 48:
 				near.append(site)
 				break
-	# Prefer the route ahead, but sometimes use another visible part of the alley.
-	var choices := near if not near.is_empty() and meteor_rng.randf() < 0.8 else visible
+	# Prefer the route ahead, and a fresh spot for subsequent impacts.
+	var choices := near if not near.is_empty() and meteor_rng.randf() < 0.8 else fresh
+	if choices.is_empty():
+		choices = visible
 	return Vector2.INF if choices.is_empty() else choices[meteor_rng.randi_range(0, choices.size() - 1)]
 
 func meteor_hit(g: Game, event: Meteor, area: Rect2) -> void:
@@ -1009,7 +1021,13 @@ func update_meteor(g: Game, dt: float) -> void:
 				spawn_burst(g, event.target.x, event.target.y - 2.0, "#ffe485", 7)
 		"impact":
 			if event.remaining <= 0.0:
-				event.phase = "done"
+				if event.queued.is_empty():
+					event.phase = "done"
+				else:
+					event.previous_target = event.target
+					event.due = maxf(event.queued.pop_front(), g.time + METEOR_MIN_BREAK)
+					event.touched.clear()
+					event.phase = "waiting"
 
 func approach(v: float, target: float, amount: float) -> float:
 	return min(target, v + amount) if v < target else max(target, v - amount)
@@ -1091,6 +1109,9 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 				p.throw_cd = 0.0
 				p.on_ground = false
 				p.on_wall = false
+		return
+	# Consume the exit action before buffering a jump. Away from the door it still jumps normally.
+	if try_enter_exit(g, p, inp):
 		return
 	for k in ["invuln", "throw_cd", "throw_anim", "coyote", "jump_buffer"]:
 		if p.get(k) > 0:
@@ -1219,15 +1240,23 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 			show_msg("¡Derrota al jefe para abrir el paso!")
 			g.gate_msg_cd = 2.5
 
-	if g.exit != null and not g.completed and (inp["up"] or inp["jump_held"]):
-		var pb := p.box()
-		var ex: Dictionary = g.exit
-		if pb.position.x < ex["x"] + ex["w"] + 8 and pb.end.x > ex["x"] - 8 and pb.position.y < ex["y"] + ex["h"] + 4 and pb.end.y > ex["y"] - 8:
-			if ex["locked"] and g.boss != null and g.boss.alive:
-				show_msg("¡Derrota al jefe primero!")
-			else:
-				complete_level(g, p)
+	try_enter_exit(g, p, inp, true)
 	p.anim_t += dt
+
+func try_enter_exit(g: Game, p: Player, inp: Dictionary, show_locked := false) -> bool:
+	if p.dead or g.exit == null or g.completed or not (inp["up"] or inp["jump_held"] or inp["jump"] or inp.get("arrow_jump", false)):
+		return false
+	var ex: Dictionary = g.exit
+	var pb := p.box()
+	var sill: float = ex["y"] + ex["h"]
+	if pb.position.x >= ex["x"] + ex["w"] + 8 or pb.end.x <= ex["x"] - 8 or absf(p.y + 16.0 - sill) > 5.0:
+		return false
+	if ex["locked"] and g.boss != null and g.boss.alive:
+		if show_locked:
+			show_msg("¡Derrota al jefe primero!")
+		return false
+	complete_level(g, p)
+	return true
 
 func limit_spread(g: Game) -> void:
 	var ps := live_players(g)
@@ -2105,7 +2134,10 @@ func complete_level(g: Game, entrant: Player) -> void:
 	g.completed = true
 	g.complete_timer = EXIT_SEQUENCE
 	g.exiting_player = entrant
-	g.exit_from = Vector2(entrant.x + 8.0, entrant.y + 16.0)
+	g.exit_from = Vector2(entrant.x + 8.0, g.exit["y"] + g.exit["h"])
+	entrant.vx = 0.0
+	entrant.vy = 0.0
+	entrant.jump_buffer = 0.0
 	if entrant.carrying != null:
 		drop_carried(g, entrant)
 	for p in g.players:
@@ -2850,7 +2882,6 @@ func draw_exit_entrant(g: Game) -> void:
 		var size := maxi(3, roundi(24.0 * (1.0 - retreat * 0.9)))
 		sprite = sprite.duplicate()
 		sprite.resize(size, size, Image.INTERPOLATE_NEAREST)
-		pos.y -= retreat * 11.0
 	blit(sprite, pos.x - sprite.get_width() / 2.0, pos.y - sprite.get_height())
 
 func draw_player(p: Player, time: float) -> void:
