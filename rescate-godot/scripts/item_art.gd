@@ -1,5 +1,5 @@
 # Objects and pickups redrawn with outlines and shading (acorn, gem, heart, crate, door,
-# spring, spikes) plus the HUD icons. Same sizes as before so gameplay boxes don't change.
+# spring, spikes) plus the HUD icons. Sprite dimensions are independent of gameplay boxes.
 extends RefCounted
 class_name ItemArt
 
@@ -34,7 +34,7 @@ static func _acorn() -> Image:
 	_put(g, [[3, 6], [3, 7], [4, 6]], "h")
 	return _img(12, 12, g, {"b": "#e8a440", "B": "#b86a20", "c": "#8a5a2a", "C": "#6a4018", "l": "#c08a50", "s": "#4a2c14", "h": "#fff0b8"})
 
-static func _gem(extra_life := false) -> Image:
+static func _gem() -> Image:
 	var g := {}
 	for row in [[2, 4, 7], [3, 3, 8], [4, 2, 9], [5, 2, 9], [6, 3, 8], [7, 4, 7], [8, 5, 6], [9, 5, 6]]:
 		for x in range(row[1], row[2] + 1):
@@ -46,9 +46,18 @@ static func _gem(extra_life := false) -> Image:
 			g[p] = "d"
 	_put(g, [[4, 2], [3, 4], [4, 4]], "w")
 	_put(g, [[5, 5], [5, 6]], "l")
-	if extra_life:
-		return _img(12, 12, g, {"m": "#42cf58", "l": "#a2ff76", "d": "#187a3c", "w": "#f5ffdc"})
 	return _img(12, 12, g, {"m": "#3ab0f0", "l": "#9af0ff", "d": "#1f6ab8", "w": "#ffffff"})
+
+static func _life_gem() -> Image:
+	var g := {}
+	for row in [[2, 4, 9], [3, 3, 10], [4, 2, 11], [5, 1, 12], [6, 1, 12], [7, 2, 11], [8, 3, 10], [9, 4, 9], [10, 5, 8], [11, 5, 8], [12, 6, 7]]:
+		for x in range(row[1], row[2] + 1):
+			var y: int = row[0]
+			var face := "l" if y <= 3 or (x <= 4 and y <= 7) else ("d" if x >= 8 and y >= 6 else "m")
+			g[Vector2i(x, y)] = face
+	_put(g, [[5, 3], [6, 3], [4, 4], [5, 4], [3, 5], [4, 5]], "w")
+	_put(g, [[6, 5], [6, 6], [7, 7], [7, 8], [7, 9]], "l")
+	return _img(14, 14, g, {"m": "#4cee65", "l": "#adff87", "d": "#168345", "w": "#f8ffe4"})
 
 static func _heart() -> Image:
 	var g := {}
@@ -271,7 +280,7 @@ static func build(S: Dictionary) -> void:
 	S["steel_nut"] = _steel_nut()
 	S["nut"] = _acorn()
 	S["gem"] = _gem()
-	S["life_gem"] = _gem(true)
+	S["life_gem"] = _life_gem()
 	S["heart"] = _heart()
 	S["crate"] = _crate()
 	S["door"] = _door()

@@ -2451,8 +2451,9 @@ func render_game(g: Game) -> int:
 		match it.type:
 			"spring": blit(S["spring"], it.x, it.y + (3 if it.squash > 0 else 0))
 			"sign": Art.route_sign(fb, int(it.x - ox), int(it.y - oy))
+			"life_gem": draw_life_gem(it, g.time)
 			_:
-				var bob := 0.0 if it.type == "life_gem" and it.drop_to_y >= 0.0 else sin(g.time * 4 + it.t) * 2
+				var bob := sin(g.time * 4 + it.t) * 2
 				var gl: Array = ITEM_GLOW.get(it.type, [])
 				if not gl.is_empty():
 					blit_c(Backdrop.glow(gl[1] + int(g.time * 3 + it.t) % 2, gl[0], gl[2]), it.x + 6, it.y + 6 + bob)
@@ -2513,7 +2514,26 @@ func render_game(g: Game) -> int:
 		return boss_bar_y + 22
 	return boss_bar_y
 
-const ITEM_GLOW := {"nut": ["#ffd060", 9, 0.26], "gem": ["#7af0ff", 12, 0.36], "life_gem": ["#70ff91", 13, 0.42], "heart": ["#ff7a9a", 11, 0.32]}
+const ITEM_GLOW := {"nut": ["#ffd060", 9, 0.26], "gem": ["#7af0ff", 12, 0.36], "heart": ["#ff7a9a", 11, 0.32]}
+
+func draw_life_gem(it: Item, time: float) -> void:
+	var bob := 0.0 if it.drop_to_y >= 0.0 else sin(time * 4 + it.t) * 2
+	var x := it.x + 6.0
+	var y := it.y + bob
+	var beat := fposmod(time + it.t * 0.19, 1.6)
+	var shine := beat < 0.22
+	blit_c(Backdrop.glow(17 if shine else 15, "#78ffa0", 0.5 if shine else 0.4), x, y + 5)
+	blit(S["life_gem"], x - 7, y - 2)
+	if shine:
+		# A short stepped cross, never a full-screen flash.
+		var sx := x - 5
+		var sy := y + 1
+		var arm := 2 if beat >= 0.055 and beat < 0.16 else 1
+		WR(sx - arm, sy, arm * 2 + 1, 1, "#cdffb2")
+		WR(sx, sy - arm, 1, arm * 2 + 1, "#cdffb2")
+		WR(sx, sy, 1, 1, "#ffffff")
+		if arm == 2:
+			WR(x + 7, y + 5, 1, 1, "#adff87")
 
 func blit_c(img: Image, x: float, y: float) -> void:
 	blit(img, x - img.get_width() / 2.0, y - img.get_height() / 2.0)
@@ -2782,7 +2802,7 @@ func draw_hud(g: Game) -> int:
 	for p in g.players:
 		nuts += p.nuts
 	var cnt := "%d" % nuts
-	var sc := "%06d" % total_score()
+	var sc := "%05d" % total_score()
 	var w2 := 16 + PixelFont.width(cnt) + 8 + PixelFont.width(sc) + 5
 	var players_right := x
 	var score_y := 22 if phone_view_active and x + w2 > frame_width - 3 else 3
