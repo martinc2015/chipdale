@@ -273,7 +273,8 @@ const BOSS_SPECS := [
 const BARON_CRIMSON_HP := 8
 const BARON_GRAY_RANGE_SCALE := 1.15
 const BARON_CRIMSON_WINDUP := 0.65
-const BARON_TRANSFORM_TIME := 1.0
+const BARON_TRANSFORM_TIME := 4.0
+const BARON_REVEAL_PROGRESS := 0.58
 const VOLCANO_FIRE_FAN := [
 	Vector2(-210, -245), Vector2(-115, -330), Vector2(0, -385),
 	Vector2(115, -330), Vector2(210, -245),
@@ -1403,7 +1404,7 @@ func update_boss(g: Game, dt: float) -> void:
 	if boss.state == "transform":
 		boss.anim_t += dt
 		boss.state_t = maxf(0.0, boss.state_t - dt)
-		if boss.state_t <= BARON_TRANSFORM_TIME * 0.5 and boss.name != "Barón Carmesí":
+		if boss.state_t <= BARON_TRANSFORM_TIME * (1.0 - BARON_REVEAL_PROGRESS) and boss.name != "Barón Carmesí":
 			boss.name = "Barón Carmesí"
 			show_msg("¡Barón Carmesí!")
 		if boss.state_t <= 0.0:
@@ -1640,8 +1641,10 @@ func damage_boss(g: Game, boss: Boss, dmg: int, by = null) -> void:
 				boss.invuln = 1.2
 				boss.state = "jump"; boss.state_t = 1.2; boss.vy = -420
 			show_msg("¡El Barón cambia de forma!" if boss.kind == "baron" else "¡%s entra en fase %d!" % [boss.name, boss.phase])
-			synth.play("power")
-			if boss.kind != "baron":
+			if boss.kind == "baron":
+				synth.play_music("crimson_shift")
+			else:
+				synth.play("power")
 				spawn_burst(g, boss.x + 16, boss.y + 16, "#ffd966", 20)
 			g.crates.append(Crate.new(boss.x - 60, boss.y - 40))
 			g.crates.append(Crate.new(boss.x - 90, boss.y - 40))
@@ -1952,7 +1955,13 @@ func toggle_pause() -> void:
 		synth.stop_music()
 	elif state == "paused":
 		state = "playing"
-		synth.play_music(game.level["music"] if not game.boss_active or not game.boss.alive else ("final" if game.boss.kind == "baron" else "boss"))
+		if game.boss_active and game.boss != null and game.boss.alive and game.boss.kind == "baron" and game.boss.phase == 2:
+			var cue_offset := BARON_TRANSFORM_TIME
+			if game.boss.state == "transform":
+				cue_offset -= game.boss.state_t
+			synth.play_music("crimson_shift", cue_offset)
+		else:
+			synth.play_music(game.level["music"] if not game.boss_active or not game.boss.alive else ("final" if game.boss.kind == "baron" else "boss"))
 
 func go_menu() -> void:
 	state = "menu"
@@ -2276,7 +2285,7 @@ func baron_transform_camera(g: Game, follow: Vector2, max_x: float, max_y: float
 		return follow
 	# Render-only pan: the gameplay camera stays with its original target.
 	var progress := 1.0 - clampf(g.boss.state_t / BARON_TRANSFORM_TIME, 0.0, 1.0)
-	var weight := smoothstep(0.0, 0.24, progress) * (1.0 - smoothstep(0.66, 1.0, progress))
+	var weight := smoothstep(0.0, 0.19, progress) * (1.0 - smoothstep(0.76, 1.0, progress))
 	var boss_center: Vector2 = g.boss.box().get_center()
 	var focus := Vector2(clampf(boss_center.x - frame_width * 0.5, 0.0, max_x),
 		clampf(boss_center.y - frame_height * 0.5, minf(0.0, max_y), max_y))
@@ -2620,7 +2629,7 @@ func draw_boss(b: Boss, time: float) -> void:
 		return
 	var t := int(time * (9 if b.state == "chase" else 4)) % 2 + 1
 	var l := "l" if b.dir < 0 else ""
-	var crimson_visible: bool = b.kind == "baron" and b.phase == 2 and (b.state != "transform" or b.state_t <= BARON_TRANSFORM_TIME * 0.5)
+	var crimson_visible: bool = b.kind == "baron" and b.phase == 2 and (b.state != "transform" or b.state_t <= BARON_TRANSFORM_TIME * (1.0 - BARON_REVEAL_PROGRESS))
 	var form := "baron_crimson" if crimson_visible else b.kind
 	var key := "bb_%s%d%s" % [form, t, l]
 	if not S.has(key):
@@ -2632,16 +2641,18 @@ func draw_boss(b: Boss, time: float) -> void:
 	var transform_lift := 0
 	if b.state == "transform":
 		var progress := clampf(1.0 - b.state_t / BARON_TRANSFORM_TIME, 0.0, 1.0)
-		var pulse := maxf(0.0, sin(progress * PI))
-		# The original silhouette rises into the crimson form, then settles.
-		transform_lift = roundi(7.0 * pulse)
-		var radius := 12 + roundi(pulse * 17.0)
+		var rise := smoothstep(0.05, 0.46, progress)
+		var fade := 1.0 - smoothstep(0.73, 1.0, progress)
+		var crest := maxf(0.0, 1.0 - absf(progress - BARON_REVEAL_PROGRESS) * 6.0)
+		# The normal silhouette charges slowly; a steady ring opens at the reveal.
+		transform_lift = roundi(9.0 * rise * fade)
+		var radius := 12 + roundi(14.0 * rise * fade + 9.0 * crest)
 		var aura_y := b.y + 14.0 - transform_lift
-		blit_c(Backdrop.glow(radius, "#b52743", 0.13 + pulse * 0.13), b.x + 14, aura_y)
-		for i in 6:
-			var angle := TAU * i / 6.0 + b.anim_t * 2.4
-			var r := 14.0 + pulse * 13.0
-			WR(b.x + 14 + cos(angle) * r, aura_y + sin(angle) * r, 2, 3, "#a6293a" if i % 2 == 0 else "#e15a4a")
+		blit_c(Backdrop.glow(radius, "#ae294f" if not crimson_visible else "#dc3640", 0.11 + 0.13 * rise * fade + 0.14 * crest), b.x + 14, aura_y)
+		for i in 8:
+			var angle := TAU * i / 8.0 + b.anim_t * (2.0 + rise)
+			var r := 15.0 + 13.0 * rise * fade + 9.0 * crest
+			WR(b.x + 14 + cos(angle) * r, aura_y + sin(angle) * r * 0.76, 2, 3, "#9f385d" if not crimson_visible else "#e15a4a")
 	# 40x40 sprite centred on the boss hitbox, feet on the ground
 	blit(S[key], round(b.x) - 6, round(b.y) - 9 - transform_lift)
 	if form == "baron_crimson" and b.state == "throw":

@@ -67,6 +67,10 @@ const EPIC := {
 		"bass": "E3 1 E3 1 E3 1 E3 1 E3 1 E3 1 E3 1 E3 1 E3 1 E3 1 E3 1 E3 1 C3 1 C3 1 D3 1 D3 1 A2 1 A2 1 A2 1 A2 1 A2 1 A2 1 A2 1 A2 1 F3 1 F3 1 F3 1 F3 1 G3 1 G3 1 B3 1 B3 1"},
 	"final": {"tempo": 184, "lead": "A3 1 C4 1 E4 1 A4 1 G4 2 E4 2 F4 1 A4 1 C5 1 F5 1 E5 2 C5 2 D5 1 C5 1 B4 1 A4 1 G4 1 A4 1 B4 1 C5 1 B4 2 G4 2 E4 4 A4 1 C5 1 E5 1 A5 1 G5 2 E5 2 F5 1 E5 1 D5 1 C5 1 B4 2 A4 6",
 		"bass": "A2 2 A2 2 A2 2 A2 2 F3 2 F3 2 F3 2 F3 2 G3 2 G3 2 E3 2 E3 2 E3 2 E3 2 E3 2 E3 2 A2 2 A2 2 A2 2 A2 2 F3 2 F3 2 E3 2 E3 2 A2 4 A2 4"},
+	# Original score: four-second chromatic buildup, then a looping combat section.
+	"crimson_shift": {"tempo": 90, "loop_from": 4.0,
+		"lead": "- 1 155.56 1 146.83 1 - 1 155.56 1 185 1 220 1 233.08 1 277.18 2 155.56 2 311.13 1 277.18 1 233.08 1 220 1 185 2 155.56 2 311.13 1 329.63 1 311.13 1 277.18 1 233.08 2 220 2 293.66 1 277.18 1 220 1 185 1 155.56 2 146.83 2",
+		"bass": "77.78 3 73.42 1 77.78 2 110 2 77.78 4 77.78 2 77.78 2 73.42 2 73.42 2 77.78 2 77.78 2 110 2 110 2 73.42 2 73.42 2 77.78 4"},
 	"ending": {"tempo": 104, "lead": "C5 2 E5 2 G5 2 E5 1 F5 1 G5 4 A5 2 G5 1 F5 1 E5 2 D5 2 C5 6 - 2 D5 2 E5 2 F5 2 G5 2 A5 2 G5 2 E5 2 D5 2 C5 8",
 		"bass": "C3 4 C3 4 F3 4 C3 4 F3 4 G3 4 C3 4 C3 4 D3 4 G3 4 F3 4 G3 4 C3 8"},
 }
@@ -170,7 +174,10 @@ func _render_epic(seq: Dictionary) -> AudioStreamWAV:
 			_tone(buf, nt[0], nt[0], minf(dur * 0.92, total - t), "tri", 0.07, t)
 		t += dur
 		i += 1
-	return _to_wav(buf, true)
+	var stream := _to_wav(buf, true)
+	if seq.has("loop_from"):
+		stream.loop_begin = clampi(roundi(float(seq["loop_from"]) * RATE), 0, stream.loop_end - 1)
+	return stream
 
 func _to_wav(buf: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
 	var data := PackedByteArray()
@@ -196,7 +203,7 @@ func play(name: String) -> void:
 	p.stream = sfx[name]
 	p.play()
 
-func play_music(name: String) -> void:
+func play_music(name: String, offset := 0.0) -> void:
 	if current_music == name and music_player.playing:
 		return
 	current_music = name
@@ -205,7 +212,7 @@ func play_music(name: String) -> void:
 		return
 	music_player.stream = stream
 	if not muted:
-		music_player.play()
+		music_player.play(offset)
 
 # Called from a fresh user gesture (mouse click): starts the given track if it
 # is not already playing, so browsers that keep audio suspended until an

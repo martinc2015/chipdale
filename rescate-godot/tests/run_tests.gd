@@ -104,7 +104,7 @@ func check_boss_life_reward() -> void:
 				red_pixels += 1
 	check("Baron's new visible form has vivid red fur and both directions",
 		red_pixels >= 70 and m.S.has("bb_baron_crimson1l") and m.S.has("bb_baron_crimson2l"))
-	frames(70)
+	frames(ceili(m.BARON_TRANSFORM_TIME / m.DT) + 12)
 	final_boss.invuln = 0
 	m.damage_boss(final_game, final_boss, final_boss.hp, final_game.players[0])
 	var diamond_count: int = final_game.items.filter(func(it): return it.type == "life_gem").size()
@@ -170,7 +170,9 @@ func baron_transform_checks() -> void:
 	var hearts: int = p.lives
 	var position := Vector2(p.x, p.y)
 	m.damage_boss(g, b, b.hp, p)
-	check("first defeat starts a one-second crimson transition", b.state == "transform" and is_equal_approx(b.state_t, m.BARON_TRANSFORM_TIME) and b.name == "Barón Mapache" and b.hp == 8 and b.shots_per_burst == 2 and g.projectiles.is_empty())
+	check("first defeat begins the longer crimson transition", b.state == "transform" and is_equal_approx(b.state_t, m.BARON_TRANSFORM_TIME) and b.name == "Barón Mapache" and b.hp == 8 and b.shots_per_burst == 2 and g.projectiles.is_empty())
+	var cue: AudioStreamWAV = m.synth.music["crimson_shift"]
+	check("crimson score starts on transformation and loops only its combat section", m.synth.current_music == "crimson_shift" and cue.loop_mode == AudioStreamWAV.LOOP_FORWARD and absf(float(cue.loop_begin) / cue.mix_rate - m.BARON_TRANSFORM_TIME) < 0.02 and cue.get_length() > 8.0)
 	var hp_before: int = b.hp
 	m.damage_boss(g, b, 999, p)
 	frames(25)
@@ -181,11 +183,16 @@ func baron_transform_checks() -> void:
 	frames(25)
 	check("pause freezes the transformation clock", m.state == "paused" and is_equal_approx(b.state_t, before_pause))
 	m.toggle_pause()
-	frames(17)
+	check("resume restores the transformation cue rather than the fight music", m.synth.current_music == "crimson_shift")
+	var reveal_remaining: float = m.BARON_TRANSFORM_TIME * (1.0 - m.BARON_REVEAL_PROGRESS)
+	frames(ceili((b.state_t - reveal_remaining) / m.DT) + 2)
 	check("crimson name appears around the silhouette change", b.state == "transform" and b.name == "Barón Carmesí" and PixelFont.width(b.name.to_upper()) <= 170)
 	p.x = b.x - 100; p.y = b.y
-	frames(38)
-	check("crimson form resumes after its transition", m.state == "playing" and b.state != "transform" and b.alive and b.hp == 8)
+	frames(ceili(b.state_t / m.DT) + 3)
+	check("crimson combat resumes while the original score continues", m.state == "playing" and b.state != "transform" and b.alive and b.hp == 8 and m.synth.current_music == "crimson_shift" and m.synth.music_player.stream == cue)
+	m.toggle_pause()
+	m.toggle_pause()
+	check("unpausing the transformed fight keeps the new music", m.synth.current_music == "crimson_shift" and m.synth.music_player.stream == cue)
 	b.invuln = 0.0; b.state = "throw"; b.state_t = 0.0
 	g.projectiles.clear()
 	m.update_boss(g, m.DT)
