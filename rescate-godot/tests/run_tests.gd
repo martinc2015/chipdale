@@ -124,6 +124,34 @@ func check_boss_life_reward() -> void:
 	var facet: Color = art.get_pixel(5, 4)
 	check("life diamond sprite is green and distinct from blue gems", facet.g > facet.r and facet.g > facet.b and art.get_data() != m.S["gem"].get_data())
 
+func baron_camera_checks() -> void:
+	var original_width: int = m.frame_width
+	var original_height: int = m.frame_height
+	var g = m.load_level(9)
+	var b = g.boss
+	var player_view := Vector2(2100.0, 0.0)
+	var good := true
+	for screen in [Vector2i(384, 224), Vector2i(224, 310)]:
+		m.frame_width = screen.x
+		m.frame_height = screen.y
+		var max_x := float(g.level["width"] * m.TILE - m.frame_width)
+		var max_y := float(g.level["height"] * m.TILE - m.frame_height)
+		b.state = "transform"
+		b.state_t = m.BARON_TRANSFORM_TIME
+		good = good and m.baron_transform_camera(g, player_view, max_x, max_y).is_equal_approx(player_view)
+		b.state_t = m.BARON_TRANSFORM_TIME * 0.45
+		var hero_shot: Vector2 = m.baron_transform_camera(g, player_view, max_x, max_y)
+		var center: Vector2 = b.box().get_center()
+		good = good and hero_shot.x > player_view.x and is_equal_approx(hero_shot.x, clampf(center.x - m.frame_width * 0.5, 0.0, max_x))
+		b.state_t = m.BARON_TRANSFORM_TIME * 0.12
+		var coming_back: Vector2 = m.baron_transform_camera(g, player_view, max_x, max_y)
+		good = good and coming_back.x > player_view.x and coming_back.x < hero_shot.x
+		b.state = "idle"
+		good = good and m.baron_transform_camera(g, player_view, max_x, max_y).is_equal_approx(player_view)
+	m.frame_width = original_width
+	m.frame_height = original_height
+	check("Baron camera pans, holds and returns to the player on desktop and phone", good)
+
 func baron_transform_checks() -> void:
 	start(1, 9)
 	var g = m.game
@@ -1270,6 +1298,7 @@ func audit_fix_checks() -> void:
 
 	check_boss_life_reward()
 	baron_transform_checks()
+	baron_camera_checks()
 
 	# The crow pursues through turns and hops rather than using projectiles.
 	start(1, 3)

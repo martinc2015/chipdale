@@ -2271,6 +2271,17 @@ func draw_level_backdrop(theme: String, cam_x: float, time: float) -> void:
 		mobile_backdrop_theme = theme
 	fb.blit_rect(mobile_backdrop, Rect2i(Vector2i.ZERO, size), Vector2i.ZERO)
 
+func baron_transform_camera(g: Game, follow: Vector2, max_x: float, max_y: float) -> Vector2:
+	if g.boss == null or g.boss.kind != "baron" or g.boss.state != "transform":
+		return follow
+	# Render-only pan: the gameplay camera stays with its original target.
+	var progress := 1.0 - clampf(g.boss.state_t / BARON_TRANSFORM_TIME, 0.0, 1.0)
+	var weight := smoothstep(0.0, 0.24, progress) * (1.0 - smoothstep(0.66, 1.0, progress))
+	var boss_center: Vector2 = g.boss.box().get_center()
+	var focus := Vector2(clampf(boss_center.x - frame_width * 0.5, 0.0, max_x),
+		clampf(boss_center.y - frame_height * 0.5, minf(0.0, max_y), max_y))
+	return follow.lerp(focus, weight)
+
 func render_game(g: Game) -> int:
 	var lvl: Dictionary = g.level
 	# Follow the existing camera while revealing the extra area around it.
@@ -2279,10 +2290,14 @@ func render_game(g: Game) -> int:
 	if phone_view_active:
 		max_y = phone_camera_bottom(lvl)
 	var offset := Vector2i.ZERO if phone_view_active else layout_offset
-	var cam_x := floorf(clampf(g.cam_x - offset.x, 0, max_x))
-	var cam_y := floorf(clampf(g.cam_y - offset.y, minf(0, max_y), max_y))
+	var follow := Vector2(clampf(g.cam_x - offset.x, 0, max_x),
+		clampf(g.cam_y - offset.y, minf(0, max_y), max_y))
+	var camera := baron_transform_camera(g, follow, max_x, max_y)
+	var cam_x := floorf(camera.x)
+	var cam_y := floorf(camera.y)
 	draw_level_backdrop(lvl["theme"], cam_x, g.time)
-	var shake_view := g.shake > 0 and not web_phone_view
+	var transforming: bool = g.boss != null and g.boss.state == "transform"
+	var shake_view := g.shake > 0 and not web_phone_view and not transforming
 	ox = cam_x - (randf_range(-2, 2) if shake_view else 0.0)
 	oy = cam_y - (randf_range(-2, 2) if shake_view else 0.0)
 	var x0 := int(cam_x / TILE) - 1
@@ -2614,16 +2629,21 @@ func draw_boss(b: Boss, time: float) -> void:
 		var dx: float = round(b.x + (22 if b.dir < 0 else 2))
 		WR(dx, round(b.y + 24), 2, 2, "#8a5a32")
 		WR(dx + (-4 if b.dir < 0 else 4), round(b.y + 26), 2, 2, "#8a5a32")
+	var transform_lift := 0
 	if b.state == "transform":
-		var progress := 1.0 - b.state_t / BARON_TRANSFORM_TIME
-		var radius := 12 + roundi(progress * 17.0)
-		blit_c(Backdrop.glow(radius, "#b52743", 0.14 + progress * 0.12), b.x + 14, b.y + 14)
+		var progress := clampf(1.0 - b.state_t / BARON_TRANSFORM_TIME, 0.0, 1.0)
+		var pulse := maxf(0.0, sin(progress * PI))
+		# The original silhouette rises into the crimson form, then settles.
+		transform_lift = roundi(7.0 * pulse)
+		var radius := 12 + roundi(pulse * 17.0)
+		var aura_y := b.y + 14.0 - transform_lift
+		blit_c(Backdrop.glow(radius, "#b52743", 0.13 + pulse * 0.13), b.x + 14, aura_y)
 		for i in 6:
-			var angle := TAU * i / 6.0 + b.anim_t * 1.8
-			var r := 17.0 + progress * 9.0
-			WR(b.x + 14 + cos(angle) * r, b.y + 14 + sin(angle) * r, 2, 3, "#a6293a" if i % 2 == 0 else "#e15a4a")
+			var angle := TAU * i / 6.0 + b.anim_t * 2.4
+			var r := 14.0 + pulse * 13.0
+			WR(b.x + 14 + cos(angle) * r, aura_y + sin(angle) * r, 2, 3, "#a6293a" if i % 2 == 0 else "#e15a4a")
 	# 40x40 sprite centred on the boss hitbox, feet on the ground
-	blit(S[key], round(b.x) - 6, round(b.y) - 9)
+	blit(S[key], round(b.x) - 6, round(b.y) - 9 - transform_lift)
 	if form == "baron_crimson" and b.state == "throw":
 		var cane := b.x + (30.0 if b.dir > 0 else 0.0)
 		blit_c(Backdrop.glow(9 + int(time * 12) % 3, "#ff442c", 0.50), cane, b.y + 4.0)
