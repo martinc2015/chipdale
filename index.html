@@ -2,6 +2,21 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8">
+		<script>
+		// Most game text is drawn in the canvas; don't offer to translate its mobile shell.
+		(() => {
+			const mobile = navigator.userAgentData?.mobile === true ||
+				/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+				(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+			if (!mobile) return;
+			document.documentElement.lang = 'es-AR';
+			document.documentElement.setAttribute('translate', 'no');
+			const hint = document.createElement('meta');
+			hint.name = 'google';
+			hint.content = 'notranslate';
+			document.head.appendChild(hint);
+		})();
+		</script>
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 		<title>Rescate en el Bosque</title>
 		<style>
