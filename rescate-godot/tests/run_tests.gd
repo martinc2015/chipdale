@@ -374,7 +374,7 @@ func platform_drop_checks() -> void:
 		g.items.clear()
 		g.boss = null
 		for tx in range(10, 19):
-			for row in range(2, 14):
+			for row in range(2, 13):
 				m.set_tile(g.level, tx, row, ".")
 			m.set_tile(g.level, tx, 9, "P")
 			m.set_tile(g.level, tx, 12, "#")
