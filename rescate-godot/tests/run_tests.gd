@@ -1369,7 +1369,12 @@ func audit_fix_checks() -> void:
 			correct_burst = correct_burst and g.projectiles.size() == shot_count
 		check("level %d throws %d projectile(s) per attack" % [level + 1, expected], correct_burst and b.state == "idle" and b.state_t > 0.75)
 		if level == 0:
-			check("first guardian keeps its ordinary rock", g.projectiles.size() == 1 and g.projectiles[0].get("sprite", "rock") == "rock")
+			var rock: Image = m.S["mole_yellow_rock"]
+			var gold: Color = rock.get_pixel(5, 5)
+			check("first guardian throws a yellow rock on the original arc",
+				g.projectiles.size() == 1 and g.projectiles[0].get("sprite") == "mole_yellow_rock"
+				and rock.get_size() == Vector2i(10, 10) and gold.r > 0.85 and gold.g > 0.65 and gold.b < 0.3
+				and absf(g.projectiles[0]["vx"]) == 160.0 and g.projectiles[0]["vy"] == -260.0)
 		if level == 1:
 			var spit: Image = m.S["dino_spit"]
 			var green: Color = spit.get_pixel(5, 5)
