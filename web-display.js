@@ -170,13 +170,15 @@ function updateTouchMode() {
 	sendControl('phone', phone);
 }
 
-function unlockPhoneAudio(event) {
-	if (event.isTrusted && window.chipdalePhoneView && typeof window.chipdaleTouchInput === 'function') {
+function unlockPageAudio(event) {
+	if (event.isTrusted && typeof window.chipdaleTouchInput === 'function') {
 		sendControl('audio', true);
-		window.removeEventListener('pointerup', unlockPhoneAudio, true);
+		window.removeEventListener('pointerup', unlockPageAudio, true);
+		window.removeEventListener('keydown', unlockPageAudio, true);
 	}
 }
 
-window.addEventListener('pointerup', unlockPhoneAudio, true);
+window.addEventListener('pointerup', unlockPageAudio, true);
+window.addEventListener('keydown', unlockPageAudio, true);
 coarsePointer.addEventListener('change', updateTouchMode);
 updateTouchMode();

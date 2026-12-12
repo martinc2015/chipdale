@@ -269,8 +269,9 @@ const BOSS_SPECS := [
 	{"name": "Científico Loco", "hp": 11, "phase": 1, "kind": "mad"},
 	{"name": "Barón Mapache", "hp": 12, "phase": 2, "kind": "baron"},
 ]
-const BARON_CRIMSON_HP := 14
+const BARON_CRIMSON_HP := 10
 const BARON_CRIMSON_WINDUP := 0.65
+const BARON_TRANSFORM_TIME := 1.0
 const VOLCANO_FIRE_FAN := [
 	Vector2(-210, -245), Vector2(-115, -330), Vector2(0, -385),
 	Vector2(115, -330), Vector2(210, -245),
@@ -839,6 +840,11 @@ func update_game(g: Game, dt: float) -> void:
 	if g.hit_stop > 0:
 		g.hit_stop -= dt
 		return
+	# Hold the whole fight while the Baron transforms. Pausing skips update_game,
+	# and restarting replaces this Game, so neither can advance an old transition.
+	if g.boss != null and g.boss.state == "transform":
+		update_boss(g, dt)
+		return
 	g.time += dt
 	if g.shake > 0:
 		g.shake = max(0.0, g.shake - dt * 10)
@@ -1392,6 +1398,17 @@ func update_boss(g: Game, dt: float) -> void:
 	var boss = g.boss
 	if boss == null or not boss.alive:
 		return
+	if boss.state == "transform":
+		boss.anim_t += dt
+		boss.state_t = maxf(0.0, boss.state_t - dt)
+		if boss.state_t <= BARON_TRANSFORM_TIME * 0.5 and boss.name != "Barón Carmesí":
+			boss.name = "Barón Carmesí"
+			show_msg("¡Barón Carmesí!")
+		if boss.state_t <= 0.0:
+			boss.state = "idle"
+			boss.state_t = 0.45
+			boss.invuln = 0.5
+		return
 	var p := nearest_player(g, boss.x, boss.y)
 	var lvl: Dictionary = g.level
 	boss.anim_t += dt
@@ -1493,7 +1510,10 @@ func update_boss(g: Game, dt: float) -> void:
 						g.projectiles.append({"x": boss.x + 10, "y": boss.y + 6, "vx": arc.x, "vy": arc.y, "w": 10, "h": 10, "dead": false, "sprite": "lab_orb"})
 					boss.state = "idle"; boss.state_t = LAB_ORB_RECOVERY
 				else:
-					g.projectiles.append({"x": boss.x + 10, "y": boss.y + 8, "vx": d * (200.0 if boss.angry else 160.0), "vy": -260.0, "w": 10, "h": 10, "dead": false})
+					var shot := {"x": boss.x + 10, "y": boss.y + 8, "vx": d * (200.0 if boss.angry else 160.0), "vy": -260.0, "w": 10, "h": 10, "dead": false}
+					if boss.kind == "baron" and boss.phase == 2:
+						shot["sprite"] = "crimson_rock"
+					g.projectiles.append(shot)
 					if boss.state == "throw":
 						boss.shots_left = boss.shots_per_burst
 					boss.shots_left -= 1
@@ -1583,7 +1603,7 @@ func choose_boss_action(boss: Boss, p: Player) -> void:
 		boss.state = "charge"; boss.state_t = 0.8
 
 func damage_boss(g: Game, boss: Boss, dmg: int, by = null) -> void:
-	if boss.invuln > 0 or not boss.alive:
+	if boss.invuln > 0 or not boss.alive or boss.state == "transform":
 		return
 	var who: Player = by if by != null else nearest_player(g, boss.x, boss.y)
 	boss.hp -= dmg
@@ -1603,11 +1623,18 @@ func damage_boss(g: Game, boss: Boss, dmg: int, by = null) -> void:
 			if boss.kind == "baron":
 				boss.shots_per_burst = 2
 			boss.hp = boss.max_hp
-			boss.invuln = 1.2; boss.angry = true
-			boss.state = "jump"; boss.state_t = 1.2; boss.vy = -420
-			show_msg("¡El Barón desata su furia carmesí!" if boss.kind == "baron" else "¡%s entra en fase %d!" % [boss.name, boss.phase])
+			boss.angry = true
+			if boss.kind == "baron":
+				boss.state = "transform"; boss.state_t = BARON_TRANSFORM_TIME
+				boss.invuln = 0.0; boss.vx = 0.0; boss.vy = 0.0
+				g.projectiles.clear()
+			else:
+				boss.invuln = 1.2
+				boss.state = "jump"; boss.state_t = 1.2; boss.vy = -420
+			show_msg("¡El Barón cambia de forma!" if boss.kind == "baron" else "¡%s entra en fase %d!" % [boss.name, boss.phase])
 			synth.play("power")
-			spawn_burst(g, boss.x + 16, boss.y + 16, "#f84434" if boss.kind == "baron" else "#ffd966", 20)
+			if boss.kind != "baron":
+				spawn_burst(g, boss.x + 16, boss.y + 16, "#ffd966", 20)
 			g.crates.append(Crate.new(boss.x - 60, boss.y - 40))
 			g.crates.append(Crate.new(boss.x - 90, boss.y - 40))
 			return
@@ -1675,7 +1702,7 @@ func update_projectiles(g: Game, dt: float) -> void:
 		pr["x"] += pr["vx"] * dt
 		pr["y"] += pr["vy"] * dt
 		var b := Rect2(pr["x"], pr["y"], pr["w"], pr["h"])
-		var dust: String = {"snowball": "#e6f8ff", "lab_orb": "#81ed7f"}.get(pr.get("sprite", ""), "#c8b090")
+		var dust: String = {"snowball": "#e6f8ff", "lab_orb": "#81ed7f", "crimson_rock": "#e04450"}.get(pr.get("sprite", ""), "#c8b090")
 		for t in tiles_overlapping(lvl, b):
 			if is_solid(t[2]):
 				pr["dead"] = true
@@ -2538,11 +2565,12 @@ func draw_enemy(e: Enemy, time: float) -> void:
 		"jumper": blit(S["e_hop_%s%s" % ["ground" if e.on_ground else "air", side]], sx, sy)
 
 func draw_boss(b: Boss, time: float) -> void:
-	if b.invuln > 0 and int(b.invuln * 10) % 2 == 0:
+	if b.state != "transform" and b.invuln > 0 and int(b.invuln * 10) % 2 == 0:
 		return
 	var t := int(time * (9 if b.state == "chase" else 4)) % 2 + 1
 	var l := "l" if b.dir < 0 else ""
-	var form := "baron_crimson" if b.kind == "baron" and b.phase == 2 else b.kind
+	var crimson_visible: bool = b.kind == "baron" and b.phase == 2 and (b.state != "transform" or b.state_t <= BARON_TRANSFORM_TIME * 0.5)
+	var form := "baron_crimson" if crimson_visible else b.kind
 	var key := "bb_%s%d%s" % [form, t, l]
 	if not S.has(key):
 		key = "bb_mole%d%s" % [t, l]
@@ -2550,6 +2578,14 @@ func draw_boss(b: Boss, time: float) -> void:
 		var dx: float = round(b.x + (22 if b.dir < 0 else 2))
 		WR(dx, round(b.y + 24), 2, 2, "#8a5a32")
 		WR(dx + (-4 if b.dir < 0 else 4), round(b.y + 26), 2, 2, "#8a5a32")
+	if b.state == "transform":
+		var progress := 1.0 - b.state_t / BARON_TRANSFORM_TIME
+		var radius := 12 + roundi(progress * 17.0)
+		blit_c(Backdrop.glow(radius, "#b52743", 0.14 + progress * 0.12), b.x + 14, b.y + 14)
+		for i in 6:
+			var angle := TAU * i / 6.0 + b.anim_t * 1.8
+			var r := 17.0 + progress * 9.0
+			WR(b.x + 14 + cos(angle) * r, b.y + 14 + sin(angle) * r, 2, 3, "#a6293a" if i % 2 == 0 else "#e15a4a")
 	# 40x40 sprite centred on the boss hitbox, feet on the ground
 	blit(S[key], round(b.x) - 6, round(b.y) - 9)
 	if form == "baron_crimson" and b.state == "throw":
@@ -2813,7 +2849,7 @@ func draw_level_select() -> void:
 		Art.R(fb, cx - 2, cy - 2, cell_width + 4, 44, "#f8d858" if i == menu_sel else "#8c78d0")
 		Art.R(fb, cx, cy, cell_width, 40, "#2a2a3a" if locked else "#483080")
 		text("%d" % (i + 1), center, cy + 6, "#a8a8b8" if locked else "#f8f8f8", 2, 1)
-		var label: String = SHORT_NAMES[i].substr(0, 7)
+		var label: String = level_select_label(i).substr(0, 7)
 		var color := "#a8a8b8" if locked else "#b8e2ff"
 		if narrow:
 			PixelFont.draw_mini(fb, label, center, cy + 28, Art.C(color), 1)
@@ -2821,8 +2857,11 @@ func draw_level_select() -> void:
 			text(label, center, cy + 28, color, 1, 1)
 	var hint := "Cruceta elegir · A jugar · B volver" if web_touch_enabled else "Flechas elegir · Z jugar · X volver"
 	if phone_view_active:
-		text(SHORT_NAMES[menu_sel], frame_width / 2.0, top + 154, "#ffe090", 2, 1)
+		text(level_select_label(menu_sel), frame_width / 2.0, top + 154, "#ffe090", 2, 1)
 	text(hint, frame_width / 2.0, top + (173 if phone_view_active else 170), "#d8d8e8", 1, 1)
+
+func level_select_label(index: int) -> String:
+	return "LAB" if index == 8 else SHORT_NAMES[index]
 
 func draw_intro() -> void:
 	# epic chapter card: letterbox, roman numeral, title sliding in

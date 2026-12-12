@@ -84,8 +84,8 @@ func check_boss_life_reward() -> void:
 	var drops_before: int = final_game.items.size()
 	check("Baron opening is a normal one-shot form", final_boss.phase == 1 and final_boss.shots_per_burst == 1)
 	m.damage_boss(final_game, final_boss, final_boss.hp, final_game.players[0])
-	check("Baron transforms once at 14 HP and a two-shot attack",
-		final_boss.alive and final_boss.phase == 2 and final_boss.hp == 14 and final_boss.angry and final_boss.shots_per_burst == 2)
+	check("Baron transforms once at 10 HP and a two-shot attack",
+		final_boss.alive and final_boss.phase == 2 and final_boss.hp == 10 and final_boss.angry and final_boss.shots_per_burst == 2 and final_boss.state == "transform")
 	check("transformation doesn't drop a diamond or open the exit", final_game.items.size() == drops_before and final_game.exit == null)
 	var normal_sprite: Image = m.S["bb_baron1"]
 	var crimson_sprite: Image = m.S["bb_baron_crimson1"]
@@ -97,6 +97,7 @@ func check_boss_life_reward() -> void:
 				red_pixels += 1
 	check("Baron's new visible form has vivid red fur and both directions",
 		red_pixels >= 70 and m.S.has("bb_baron_crimson1l") and m.S.has("bb_baron_crimson2l"))
+	frames(70)
 	final_boss.invuln = 0
 	m.damage_boss(final_game, final_boss, final_boss.hp, final_game.players[0])
 	var diamond_count: int = final_game.items.filter(func(it): return it.type == "life_gem").size()
@@ -114,6 +115,57 @@ func check_boss_life_reward() -> void:
 	var art: Image = m.S["life_gem"]
 	var facet: Color = art.get_pixel(5, 4)
 	check("life diamond sprite is green and distinct from blue gems", facet.g > facet.r and facet.g > facet.b and art.get_data() != m.S["gem"].get_data())
+
+func baron_transform_checks() -> void:
+	start(1, 9)
+	var g = m.game
+	var p = g.players[0]
+	var b = g.boss
+	g.boss_active = true
+	b.state = "throw"; b.state_t = 0.0
+	m.update_boss(g, m.DT)
+	check("normal Baron still fires an ordinary single rock", g.projectiles.size() == 1 and g.projectiles[0].get("sprite", "rock") == "rock" and b.shots_per_burst == 1)
+	p.x = b.x; p.y = b.y; p.invuln = 0.0
+	var hearts: int = p.lives
+	var position := Vector2(p.x, p.y)
+	m.damage_boss(g, b, b.hp, p)
+	check("first defeat starts a one-second crimson transition", b.state == "transform" and is_equal_approx(b.state_t, m.BARON_TRANSFORM_TIME) and b.name == "Barón Mapache" and b.hp == 10 and b.shots_per_burst == 2 and g.projectiles.is_empty())
+	var hp_before: int = b.hp
+	m.damage_boss(g, b, 999, p)
+	frames(25)
+	check("transition freezes the fight and blocks damage both ways", b.state == "transform" and b.hp == hp_before and p.lives == hearts and Vector2(p.x, p.y) == position and g.projectiles.is_empty())
+	check("Baron keeps his normal name before the visual change", b.name == "Barón Mapache")
+	var before_pause: float = b.state_t
+	m.toggle_pause()
+	frames(25)
+	check("pause freezes the transformation clock", m.state == "paused" and is_equal_approx(b.state_t, before_pause))
+	m.toggle_pause()
+	frames(17)
+	check("crimson name appears around the silhouette change", b.state == "transform" and b.name == "Barón Carmesí" and PixelFont.width(b.name.to_upper()) <= 170)
+	p.x = b.x - 100; p.y = b.y
+	frames(38)
+	check("crimson form resumes after its transition", m.state == "playing" and b.state != "transform" and b.alive and b.hp == 10)
+	b.invuln = 0.0; b.state = "throw"; b.state_t = 0.0
+	g.projectiles.clear()
+	m.update_boss(g, m.DT)
+	for i in 18:
+		m.update_boss(g, m.DT)
+	var crimson_shots: Array = g.projectiles.duplicate()
+	var red_art: Image = m.S["crimson_rock"]
+	var red_core: Color = red_art.get_pixel(5, 5)
+	check("crimson Baron fires two red rocks with the old hitbox and flight", crimson_shots.size() == 2 and crimson_shots.all(func(pr): return pr.get("sprite") == "crimson_rock" and pr["w"] == 10 and pr["h"] == 10 and pr["vy"] == -260.0 and absf(pr["vx"]) == 200.0))
+	check("crimson rocks are visibly red and distinct from normal rocks", red_core.r > red_core.g * 1.5 and red_core.r > red_core.b * 1.3 and red_art.get_data() != m.S["rock"].get_data())
+	b.invuln = 0.0
+	m.damage_boss(g, b, b.hp, p)
+	check("final Baron defeat still clears shots and drops one green diamond", not b.alive and g.projectiles.is_empty() and g.items.filter(func(it): return it.type == "life_gem").size() == 1 and g.exit != null)
+	start(1, 9)
+	g = m.game; b = g.boss; p = g.players[0]
+	m.damage_boss(g, b, b.hp, p)
+	m.toggle_pause()
+	m.menu_sel = 1
+	tap(KEY_ENTER)
+	wait_playing()
+	check("pause restart discards the old transition", m.game != g and m.game.boss.phase == 1 and m.game.boss.hp == 12 and m.game.boss.state != "transform")
 
 func run() -> void:
 	frames(5)
@@ -1182,6 +1234,7 @@ func audit_fix_checks() -> void:
 			check("level %d boss defeat removes shots and unlocks the exit" % (level + 1), not b.alive and g.projectiles.is_empty() and g.exit != null and not g.exit["locked"] and (g.gate_tx < 0 or g.gate_open))
 
 	check_boss_life_reward()
+	baron_transform_checks()
 
 	# The crow pursues through turns and hops rather than using projectiles.
 	start(1, 3)

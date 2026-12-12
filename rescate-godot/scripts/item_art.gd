@@ -72,6 +72,14 @@ static func _fireball() -> Image:
 	_put(g, [[2, 8], [1, 9], [3, 9], [7, 9], [8, 8], [5, 10]], "f")
 	return _img(11, 11, g, {"r": "#e84720", "y": "#ffb638", "w": "#fff1ad", "f": "#ff782c"})
 
+static func _crimson_rock() -> Image:
+	var g := {}
+	Art._disc(g, 5.0, 5.0, 4.7, 4.7, "o")
+	Art._disc(g, 5.0, 5.0, 3.6, 3.6, "r")
+	Art._disc(g, 4.4, 4.2, 2.0, 2.0, "h")
+	_put(g, [[3, 2], [4, 2], [3, 3]], "w")
+	return _img(10, 10, g, {"o": "#461323", "r": "#d92943", "h": "#ff6670", "w": "#ffd0bd"})
+
 static func _snowball() -> Image:
 	var g := {}
 	Art._disc(g, 5.0, 5.0, 4.8, 4.8, "o")
@@ -242,6 +250,7 @@ static func _rock() -> Image:
 
 static func build(S: Dictionary) -> void:
 	S["rock"] = _rock()
+	S["crimson_rock"] = _crimson_rock()
 	S["fireball"] = _fireball()
 	S["snowball"] = _snowball()
 	S["lava"] = _lava()
