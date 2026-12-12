@@ -72,7 +72,14 @@ func check_boss_life_reward() -> void:
 			var diamond = drops[0]
 			picker.x = diamond.x; picker.y = diamond.base_y
 			m.update_items(g, 0.0)
-			m.update_items(g, 0.0)
+			check("green diamond cannot be caught in the air", not diamond.dead and picker.attempts == remaining)
+			for j in 90:
+				m.update_items(g, m.DT)
+			check("green diamond waits on the ground while occupied", not diamond.dead and is_equal_approx(diamond.y, diamond.drop_to_y) and not diamond.pickup_ready)
+			picker.x = diamond.x + 80.0
+			m.update_items(g, m.DT)
+			picker.x = diamond.x; picker.y = diamond.y
+			m.update_items(g, m.DT)
 			check("green diamond adds one attempt to its picker (%d→%d)" % [remaining, remaining + 1],
 				diamond.dead and not drops[1].dead and picker.attempts == remaining + 1 and picker.lives == 2 and picker.score == 250 and picker.nuts == 5 and attacker.attempts == 5)
 			m.on_level_complete()
@@ -112,6 +119,7 @@ func check_boss_life_reward() -> void:
 	for j in 90:
 		m.update_items(landing_game, m.DT)
 	check("airborne boss diamond lands within normal reach", airborne_drop.base_y > y_before + 60 and is_equal_approx(airborne_drop.base_y, airborne_drop.drop_to_y))
+	check("airborne diamond stays at the boss location and rests still", is_equal_approx(airborne_drop.x, airborne_boss.x) and is_equal_approx(airborne_drop.y, airborne_drop.drop_to_y) and airborne_drop.pickup_ready and not airborne_drop.dead)
 	var art: Image = m.S["life_gem"]
 	var facet: Color = art.get_pixel(5, 4)
 	check("life diamond sprite is green and distinct from blue gems", facet.g > facet.r and facet.g > facet.b and art.get_data() != m.S["gem"].get_data())
@@ -1197,7 +1205,7 @@ func audit_fix_checks() -> void:
 			check("Yeti defeat clears all the snowballs", not b.alive and g.projectiles.is_empty())
 			continue
 		if level == 8:
-			check("Scientist starts with eleven HP", b.hp == 11 and b.max_hp == 11)
+			check("Scientist starts with seven HP", b.hp == 7 and b.max_hp == 7)
 			var fan: Array = g.projectiles.duplicate()
 			var left := fan.filter(func(shot): return shot["vx"] < 0.0)
 			var right := fan.filter(func(shot): return shot["vx"] > 0.0)

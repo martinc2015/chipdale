@@ -142,6 +142,7 @@ class Item:
 	var dead := false
 	var base_y := 0.0
 	var drop_to_y := -1.0
+	var pickup_ready := true
 	var t := 0.0
 	var power := -620.0
 	var squash := 0.0
@@ -266,7 +267,7 @@ const BOSS_SPECS := [
 	{"name": "Guardián de la Caldera", "hp": 8, "phase": 1, "kind": "caldera"},
 	{"name": "Yeti de Nieve", "hp": 8, "phase": 1, "kind": "yeti"},
 	{"name": "Autómata Guardián", "hp": 9, "phase": 1, "kind": "clock"},
-	{"name": "Científico Loco", "hp": 11, "phase": 1, "kind": "mad"},
+	{"name": "Científico Loco", "hp": 7, "phase": 1, "kind": "mad"},
 	{"name": "Barón Mapache", "hp": 12, "phase": 2, "kind": "baron"},
 ]
 const BARON_CRIMSON_HP := 10
@@ -1662,24 +1663,46 @@ func damage_boss(g: Game, boss: Boss, dmg: int, by = null) -> void:
 			g.pending_exit = null
 		elif g.exit != null:
 			g.exit["locked"] = false
-		g.items.append(drop_boss_life_gem(g, boss, who))
+		g.items.append(drop_boss_life_gem(g, boss))
 		g.items.append(Item.new(boss.x + 20, boss.y - 10, "heart"))
 		synth.play_music(g.level["music"])
 
-func drop_boss_life_gem(g: Game, boss: Boss, winner: Player) -> Item:
-	# A crate can defeat an airborne boss. Let the reward land within reach,
-	# using the winner's last safe footing if its own column is over a pit.
-	var x := clampf(boss.x, 2.0, g.level["width"] * TILE - 14.0)
-	var column := floori((x + 6.0) / TILE)
-	var floor := floor_top(g.level, column)
-	var target_y: float
-	if floor <= 0 or tile_at(g.level, column, floor - 1) == "S":
-		x = winner.safe_x + 2.0
-		target_y = winner.safe_y + 5.0
-	else:
-		target_y = floor * TILE - 14.0
-	var gem := Item.new(x, minf(boss.y - 10.0, target_y), "life_gem")
+func gem_landing_y(lvl: Dictionary, tx: int, start_y: float) -> float:
+	# The first walkable surface below the drop wins, including one-way planks.
+	# A hazard before that surface makes this column unsuitable.
+	for ty in range(maxi(0, ceili((start_y + 12.0) / TILE)), lvl["height"]):
+		var ch := tile_at(lvl, tx, ty)
+		if ch == "S":
+			return -1.0
+		if ch == "P" or is_solid(ch):
+			return ty * TILE - 14.0
+	return -1.0
+
+func drop_boss_life_gem(g: Game, boss: Boss) -> Item:
+	var lvl: Dictionary = g.level
+	var death_x := clampf(boss.x, 2.0, lvl["width"] * TILE - 14.0)
+	var start_y := boss.y - 10.0
+	var column := floori((death_x + 6.0) / TILE)
+	var x := death_x
+	var target_y := gem_landing_y(lvl, column, start_y)
+	if target_y < 0.0:
+		# Over a pit, use the nearest safe edge to the death, never a player's spot.
+		var best := INF
+		for tx in int(lvl["width"]):
+			var landing := gem_landing_y(lvl, tx, start_y)
+			if landing < 0.0:
+				continue
+			var candidate_x: float = float(tx) * TILE + 2.0
+			var distance := absf(candidate_x - death_x)
+			if distance < best:
+				best = distance
+				x = candidate_x
+				target_y = landing
+	if target_y < 0.0:
+		target_y = start_y
+	var gem := Item.new(x, minf(start_y, target_y), "life_gem")
 	gem.drop_to_y = target_y
+	gem.pickup_ready = false
 	return gem
 
 func open_boss_gate(g: Game) -> void:
@@ -1749,7 +1772,13 @@ func update_items(g: Game, dt: float) -> void:
 		it.t += dt * 3
 		if it.drop_to_y >= 0.0:
 			it.base_y = move_toward(it.base_y, it.drop_to_y, 240.0 * dt)
-		it.y = it.base_y + sin(it.t) * 2
+		it.y = it.base_y if it.type == "life_gem" and it.drop_to_y >= 0.0 else it.base_y + sin(it.t) * 2
+		if it.type == "life_gem" and not it.pickup_ready:
+			if is_equal_approx(it.base_y, it.drop_to_y):
+				var occupied := g.players.any(func(p): return not p.dead and not p.out and p.box().intersects(it.box()))
+				if not occupied:
+					it.pickup_ready = true
+			continue
 		for p in g.players:
 			if it.dead or p.dead or p.out or not p.box().intersects(it.box()):
 				continue
@@ -2327,7 +2356,7 @@ func render_game(g: Game) -> int:
 			"spring": blit(S["spring"], it.x, it.y + (3 if it.squash > 0 else 0))
 			"sign": Art.route_sign(fb, int(it.x - ox), int(it.y - oy))
 			_:
-				var bob := sin(g.time * 4 + it.t) * 2
+				var bob := 0.0 if it.type == "life_gem" and it.drop_to_y >= 0.0 else sin(g.time * 4 + it.t) * 2
 				var gl: Array = ITEM_GLOW.get(it.type, [])
 				if not gl.is_empty():
 					blit_c(Backdrop.glow(gl[1] + int(g.time * 3 + it.t) % 2, gl[0], gl[2]), it.x + 6, it.y + 6 + bob)
