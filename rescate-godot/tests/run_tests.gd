@@ -132,7 +132,12 @@ func baron_transform_checks() -> void:
 	g.boss_active = true
 	b.state = "throw"; b.state_t = 0.0
 	m.update_boss(g, m.DT)
-	check("normal Baron still fires an ordinary single rock", g.projectiles.size() == 1 and g.projectiles[0].get("sprite", "rock") == "rock" and b.shots_per_burst == 1)
+	var gray: Color = m.S["baron_gray_rock"].get_pixel(5, 5)
+	check("normal Baron fires a single gray rock", g.projectiles.size() == 1 and g.projectiles[0].get("sprite", "rock") == "baron_gray_rock" and b.shots_per_burst == 1
+		and is_equal_approx(gray.r, gray.g) and is_equal_approx(gray.g, gray.b) and gray.a > 0.9 and m.S["baron_gray_rock"].get_data() != m.S["rock"].get_data())
+	check("normal Baron's first shot travels 15 percent farther with the original arc and hitbox", g.projectiles.size() == 1
+		and is_equal_approx(absf(g.projectiles[0]["vx"]), 184.0) and g.projectiles[0]["vy"] == -260.0
+		and g.projectiles[0]["w"] == 10 and g.projectiles[0]["h"] == 10)
 	p.x = b.x; p.y = b.y; p.invuln = 0.0
 	var hearts: int = p.lives
 	var position := Vector2(p.x, p.y)

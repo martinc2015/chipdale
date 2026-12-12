@@ -271,6 +271,7 @@ const BOSS_SPECS := [
 	{"name": "Barón Mapache", "hp": 8, "phase": 2, "kind": "baron"},
 ]
 const BARON_CRIMSON_HP := 8
+const BARON_GRAY_RANGE_SCALE := 1.15
 const BARON_CRIMSON_WINDUP := 0.65
 const BARON_TRANSFORM_TIME := 1.0
 const VOLCANO_FIRE_FAN := [
@@ -1514,8 +1515,12 @@ func update_boss(g: Game, dt: float) -> void:
 					var shot := {"x": boss.x + 10, "y": boss.y + 8, "vx": d * (200.0 if boss.angry else 160.0), "vy": -260.0, "w": 10, "h": 10, "dead": false}
 					if boss.kind == "lizard":
 						shot["sprite"] = "dino_spit"
-					elif boss.kind == "baron" and boss.phase == 2:
-						shot["sprite"] = "crimson_rock"
+					elif boss.kind == "baron":
+						if boss.phase == 1:
+							shot["sprite"] = "baron_gray_rock"
+							shot["vx"] *= BARON_GRAY_RANGE_SCALE
+						else:
+							shot["sprite"] = "crimson_rock"
 					g.projectiles.append(shot)
 					if boss.state == "throw":
 						boss.shots_left = boss.shots_per_burst
@@ -1727,7 +1732,7 @@ func update_projectiles(g: Game, dt: float) -> void:
 		pr["x"] += pr["vx"] * dt
 		pr["y"] += pr["vy"] * dt
 		var b := Rect2(pr["x"], pr["y"], pr["w"], pr["h"])
-		var dust: String = {"snowball": "#e6f8ff", "lab_orb": "#81ed7f", "crimson_rock": "#e04450", "dino_spit": "#55e044"}.get(pr.get("sprite", ""), "#c8b090")
+		var dust: String = {"snowball": "#e6f8ff", "lab_orb": "#81ed7f", "crimson_rock": "#e04450", "baron_gray_rock": "#aaaaaa", "dino_spit": "#55e044"}.get(pr.get("sprite", ""), "#c8b090")
 		for t in tiles_overlapping(lvl, b):
 			if is_solid(t[2]):
 				pr["dead"] = true

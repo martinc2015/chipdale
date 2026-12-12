@@ -238,7 +238,7 @@ static func _steel_nut() -> Image:
 				Art.PX(img, x, y, PAL[ink])
 	return img
 
-static func _rock() -> Image:
+static func _rock(gray := false) -> Image:
 	var g := {}
 	Art._disc(g, 5.0, 5.0, 4.0, 3.8, "r")
 	for p in g.keys():
@@ -246,6 +246,8 @@ static func _rock() -> Image:
 			g[p] = "R"
 	_put(g, [[3, 3], [4, 3], [3, 4]], "l")
 	_put(g, [[6, 6]], "d")
+	if gray:
+		return _img(10, 10, g, {"r": "#bcbcbc", "R": "#888888", "l": "#eeeeee", "d": "#4b4b4b"})
 	return _img(10, 10, g, {"r": "#b8a090", "R": "#7a6252", "l": "#e0d0c0", "d": "#5a4636"})
 
 static func _dino_spit() -> Image:
@@ -258,6 +260,7 @@ static func _dino_spit() -> Image:
 
 static func build(S: Dictionary) -> void:
 	S["rock"] = _rock()
+	S["baron_gray_rock"] = _rock(true)
 	S["dino_spit"] = _dino_spit()
 	S["crimson_rock"] = _crimson_rock()
 	S["fireball"] = _fireball()
