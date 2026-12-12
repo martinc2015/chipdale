@@ -257,10 +257,11 @@ func baron_transform_checks() -> void:
 	g = m.game; b = g.boss; p = g.players[0]
 	m.damage_boss(g, b, b.hp, p)
 	m.toggle_pause()
-	m.menu_sel = 1
+	tap(KEY_DOWN)
+	check("pause has no restart selection during the transformation", m.menu_sel == 0 and m.state == "paused")
 	tap(KEY_ENTER)
 	wait_playing()
-	check("pause restart discards the old transition", m.game != g and m.game.boss.phase == 1 and m.game.boss.hp == 8 and m.game.boss.state != "transform")
+	check("Continue resumes the same transformation without resetting it", m.game == g and b.phase == 2 and b.hp == 8 and b.state == "transform")
 
 func run() -> void:
 	frames(5)
@@ -502,6 +503,7 @@ func run() -> void:
 	shot("10-gameover")
 	life_reserve_checks()
 	pit_invulnerability_checks()
+	thrown_crate_and_input_checks()
 	web_progress_checks()
 	regressions()
 	story_checks()
@@ -606,12 +608,51 @@ func life_reserve_checks() -> void:
 	wait_playing()
 	p = m.game.players[0]
 	check("level transition preserves health and attempt reserve", m.level_index == 1 and p.attempts == 3 and p.lives == 2)
+	g = m.game
 	m.toggle_pause()
 	tap(KEY_DOWN)
+	tap(KEY_UP)
+	check("arrows do not change the only pause selection", m.menu_sel == 0 and m.state == "paused")
 	tap(KEY_ENTER)
 	wait_playing()
 	p = m.game.players[0]
-	check("pause restart can refill hearts but not the attempt reserve", m.level_index == 1 and p.attempts == 3 and p.lives == 5)
+	check("Continuar leaves hearts, attempts and current level intact", m.game == g and m.level_index == 1 and p.attempts == 3 and p.lives == 2)
+
+func thrown_crate_and_input_checks() -> void:
+	for level in [5, 6]:
+		var g = m.load_level(level)
+		var raft: Dictionary = g.platforms.filter(func(mp): return mp.base_x == (976.0 if level == 5 else 1248.0))[0]
+		for thrown in [false, true]:
+			var player = g.players[0]
+			player.x = raft.x + 8; player.y = raft.y - 44; player.dir = 1
+			var crate = m.Crate.new(player.x, player.y - 20)
+			g.crates = [crate]
+			player.carrying = crate
+			crate.carried = true
+			if thrown:
+				m.throw_crate(g, player, false, true)
+			else:
+				m.drop_carried(g, player)
+			var landed := false
+			for i in 95:
+				m.update_platforms(g, m.DT)
+				m.update_crates(g, m.DT)
+				landed = landed or (crate.on_ground and absf(crate.box().end.y - raft.y) < 1.0)
+			check("level %d moving platform catches %s crate" % [level + 1, "a thrown" if thrown else "a dropped"], landed and not crate.dead)
+	for explicit_jump in [false, true]:
+		start(1)
+		frames(30) # Let Nico land from the elevated level spawn first.
+		var g = m.game
+		var player = g.players[0]
+		var crate = m.Crate.new(player.x, player.y)
+		g.crates.append(crate)
+		player.carrying = crate; crate.carried = true
+		down(KEY_UP); down(KEY_X)
+		if explicit_jump: down(KEY_SPACE)
+		frames(1)
+		up(KEY_UP); up(KEY_X); up(KEY_SPACE)
+		check("throw upward preserves exactly the separate jump input (%s)" % explicit_jump,
+			crate.thrown and crate.vy < 0.0 and (player.vy < 0.0) == explicit_jump)
 
 func pit_invulnerability_checks() -> void:
 	start(1)

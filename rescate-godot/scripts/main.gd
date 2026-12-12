@@ -433,10 +433,15 @@ func pressed(list: Array) -> bool:
 			v = true
 	return v
 
-func read_input(ctrl: Dictionary) -> Dictionary:
+func read_input(ctrl: Dictionary, player: Player) -> Dictionary:
+	var up := held(ctrl["up"])
+	var act := pressed(ctrl["act"])
+	var arrow_jump: bool = ctrl["jump"].has(KEY_UP) and pressed([KEY_UP])
+	var other_jump := pressed(ctrl["jump"])
+	var throwing_up := up and act and player.carrying != null and player.throw_cd <= 0.0
 	return {
-		"left": held(ctrl["left"]), "right": held(ctrl["right"]), "up": held(ctrl["up"]), "down": held(ctrl["down"]),
-		"jump_held": held(ctrl["jump"]), "jump": pressed(ctrl["jump"]), "act": pressed(ctrl["act"]),
+		"left": held(ctrl["left"]), "right": held(ctrl["right"]), "up": up, "down": held(ctrl["down"]),
+		"jump_held": held(ctrl["jump"]), "jump": other_jump or (arrow_jump and not throwing_up), "act": act,
 	}
 
 var pad_start_prev := [false, false]
@@ -859,7 +864,7 @@ func update_game(g: Game, dt: float) -> void:
 	update_platforms(g, dt)
 	for p in g.players:
 		var ctrl: Dictionary = CONTROLS_2P[p.idx] if g.players.size() > 1 else CONTROLS_1P
-		update_player(g, p, read_input(ctrl), dt)
+		update_player(g, p, read_input(ctrl, p), dt)
 		if game != g or state != "playing":
 			return
 		if g.completed:
@@ -1228,6 +1233,8 @@ func update_crates(g: Game, dt: float) -> void:
 			c.y += c.vy * dt
 			b = c.box()
 			c.on_ground = false
+			var descending: bool = c.vy >= 0.0
+			var prev_feet: float = c.prev_y + c.by + b.size.y
 			for t in tiles_overlapping(lvl, b):
 				var ty: int = t[1]
 				if is_solid(t[2]):
@@ -1242,11 +1249,26 @@ func update_crates(g: Game, dt: float) -> void:
 						c.vx *= 0.6
 					b = c.box()
 				elif t[2] == "P":
-					if c.vy > 0 and c.prev_y + c.by + b.size.y <= ty * TILE + 6:
+					if c.vy > 0 and prev_feet <= ty * TILE + 6:
 						c.y = ty * TILE - b.size.y - c.by; c.on_ground = true; c.vy = 0; c.vx *= 0.6
 						if abs(c.vx) < 40:
 							c.vx = 0; c.thrown = false
 						b = c.box()
+			if descending and not c.on_ground:
+				for mp in g.platforms:
+					if b.position.x >= mp["x"] + mp["w"] or b.end.x <= mp["x"] or prev_feet > mp["prev_y"] + 2.0 or b.end.y < mp["y"]:
+						continue
+					var landing_x: float = c.x + mp["x"] - mp["prev_x"]
+					var landing_y: float = mp["y"] - b.size.y - c.by
+					if not fits(g, c, landing_x, landing_y):
+						landing_x = c.x
+						if not fits(g, c, landing_x, landing_y):
+							continue
+					c.x = landing_x; c.y = landing_y
+					c.on_ground = true; c.vy = 0.0; c.vx *= 0.6
+					if absf(c.vx) < 40.0:
+						c.vx = 0.0; c.thrown = false
+					break
 			if c.on_ground:
 				c.vx *= pow(0.02, dt)
 				if abs(c.vx) < 10:
@@ -2091,13 +2113,9 @@ func update_level_select() -> void:
 			synth.play("bump")
 
 func update_pause_menu() -> void:
-	menu_nav(3)
 	if pressed(MENU_OK):
 		synth.play("select")
-		match menu_sel:
-			0: toggle_pause()
-			1: start_level(level_index, false, true)
-			2: go_menu()
+		toggle_pause()
 
 func update_end_menu() -> void:
 	if end_t > 0:
@@ -2297,7 +2315,7 @@ func render() -> void:
 				draw_danger()
 		"paused":
 			fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
-			draw_panel_menu("PAUSA", ["CONTINUAR", "REINICIAR NIVEL", "SALIR AL MENÚ"], [])
+			draw_panel_menu("PAUSA", ["CONTINUAR"], [])
 		"gameover":
 			fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
 			draw_panel_menu("GAME OVER", ["VOLVER AL MENÚ"], ["Puntuación: %d" % total_score()])
