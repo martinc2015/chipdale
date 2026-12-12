@@ -125,6 +125,9 @@ func check_boss_life_reward() -> void:
 	var art: Image = m.S["life_gem"]
 	var facet: Color = art.get_pixel(5, 4)
 	check("life diamond sprite is green and distinct from blue gems", facet.g > facet.r and facet.g > facet.b and art.get_data() != m.S["gem"].get_data())
+	check("green diamond sprite matches the blue and pink pickup dimensions",
+		art.get_size() == m.S["gem"].get_size() and art.get_size() == m.S["heart"].get_size() and art.get_size() == Vector2i(12, 12))
+	check("green and blue diamond silhouettes match", art.get_used_rect() == m.S["gem"].get_used_rect())
 
 func boss_gem_crate_checks() -> void:
 	for fixture in [[5, 2306.833, 130.0, 162.0, [2305.0]], [7, 2392.833, 138.0, 178.0, [2374.617, 2390.117, 2400.45, 2401.0]]]:

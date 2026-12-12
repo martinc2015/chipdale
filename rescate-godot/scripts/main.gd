@@ -2579,7 +2579,7 @@ func draw_life_gem(it: Item, time: float) -> void:
 	var beat := fposmod(time + it.t * 0.19, 1.6)
 	var shine := beat < 0.22
 	blit_c(Backdrop.glow(17 if shine else 15, "#78ffa0", 0.5 if shine else 0.4), x, y + 5)
-	blit(S["life_gem"], x - 7, y - 2)
+	blit(S["life_gem"], it.x, y)
 	if shine:
 		# A short stepped cross, never a full-screen flash.
 		var sx := x - 5
