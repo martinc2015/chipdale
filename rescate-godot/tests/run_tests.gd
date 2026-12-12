@@ -91,8 +91,8 @@ func check_boss_life_reward() -> void:
 	var drops_before: int = final_game.items.size()
 	check("Baron opening is a normal one-shot form", final_boss.phase == 1 and final_boss.shots_per_burst == 1)
 	m.damage_boss(final_game, final_boss, final_boss.hp, final_game.players[0])
-	check("Baron transforms once at 10 HP and a two-shot attack",
-		final_boss.alive and final_boss.phase == 2 and final_boss.hp == 10 and final_boss.angry and final_boss.shots_per_burst == 2 and final_boss.state == "transform")
+	check("Baron transforms once at 8 HP and a two-shot attack",
+		final_boss.alive and final_boss.phase == 2 and final_boss.hp == 8 and final_boss.angry and final_boss.shots_per_burst == 2 and final_boss.state == "transform")
 	check("transformation doesn't drop a diamond or open the exit", final_game.items.size() == drops_before and final_game.exit == null)
 	var normal_sprite: Image = m.S["bb_baron1"]
 	var crimson_sprite: Image = m.S["bb_baron_crimson1"]
@@ -137,7 +137,7 @@ func baron_transform_checks() -> void:
 	var hearts: int = p.lives
 	var position := Vector2(p.x, p.y)
 	m.damage_boss(g, b, b.hp, p)
-	check("first defeat starts a one-second crimson transition", b.state == "transform" and is_equal_approx(b.state_t, m.BARON_TRANSFORM_TIME) and b.name == "Barón Mapache" and b.hp == 10 and b.shots_per_burst == 2 and g.projectiles.is_empty())
+	check("first defeat starts a one-second crimson transition", b.state == "transform" and is_equal_approx(b.state_t, m.BARON_TRANSFORM_TIME) and b.name == "Barón Mapache" and b.hp == 8 and b.shots_per_burst == 2 and g.projectiles.is_empty())
 	var hp_before: int = b.hp
 	m.damage_boss(g, b, 999, p)
 	frames(25)
@@ -152,7 +152,7 @@ func baron_transform_checks() -> void:
 	check("crimson name appears around the silhouette change", b.state == "transform" and b.name == "Barón Carmesí" and PixelFont.width(b.name.to_upper()) <= 170)
 	p.x = b.x - 100; p.y = b.y
 	frames(38)
-	check("crimson form resumes after its transition", m.state == "playing" and b.state != "transform" and b.alive and b.hp == 10)
+	check("crimson form resumes after its transition", m.state == "playing" and b.state != "transform" and b.alive and b.hp == 8)
 	b.invuln = 0.0; b.state = "throw"; b.state_t = 0.0
 	g.projectiles.clear()
 	m.update_boss(g, m.DT)
@@ -593,8 +593,18 @@ func fortress_route_checks() -> void:
 	for enemy in level.enemies:
 		sentries[Vector2i(int(enemy.x / 16), int(enemy.y / 16))] = enemy.type
 	check("Fortaleza has all four new sentries", sentries.get(Vector2i(51, 10)) == "beetle"
-		and sentries.get(Vector2i(74, 6)) == "bat" and sentries.get(Vector2i(102, 9)) == "mole"
+		and sentries.get(Vector2i(74, 6)) == "bat" and sentries.get(Vector2i(109, 9)) == "mole"
 		and sentries.get(Vector2i(119, 10)) == "jumper")
+	var nearby_spring = level.items.filter(func(it): return it.type == "spring" and is_equal_approx(it.x, 101.0 * m.TILE))[0]
+	var mole = level.enemies.filter(func(e): return e.type == "mole")[0]
+	var launch_zone := Rect2(nearby_spring.x - 5, nearby_spring.y - 28, 26, 44)
+	var spring_clear := true
+	level.players[0].x = nearby_spring.x
+	level.players[0].y = nearby_spring.y
+	for j in 180:
+		m.update_enemies(level, m.DT)
+		spring_clear = spring_clear and not launch_zone.intersects(mole.box())
+	check("Fortaleza's mole no longer obstructs the second trampoline", spring_clear and sentries.get(Vector2i(102, 9), "") != "mole")
 	check("Fortaleza keeps the Baron's 8 opening HP and exactly two forms",
 		level.boss.kind == "baron" and level.boss.phases == 2 and level.boss.hp == 8)
 

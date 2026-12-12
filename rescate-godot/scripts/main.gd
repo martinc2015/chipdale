@@ -270,7 +270,7 @@ const BOSS_SPECS := [
 	{"name": "Científico Loco", "hp": 7, "phase": 1, "kind": "mad"},
 	{"name": "Barón Mapache", "hp": 8, "phase": 2, "kind": "baron"},
 ]
-const BARON_CRIMSON_HP := 10
+const BARON_CRIMSON_HP := 8
 const BARON_CRIMSON_WINDUP := 0.65
 const BARON_TRANSFORM_TIME := 1.0
 const VOLCANO_FIRE_FAN := [
