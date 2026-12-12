@@ -1511,7 +1511,9 @@ func update_boss(g: Game, dt: float) -> void:
 					boss.state = "idle"; boss.state_t = LAB_ORB_RECOVERY
 				else:
 					var shot := {"x": boss.x + 10, "y": boss.y + 8, "vx": d * (200.0 if boss.angry else 160.0), "vy": -260.0, "w": 10, "h": 10, "dead": false}
-					if boss.kind == "baron" and boss.phase == 2:
+					if boss.kind == "lizard":
+						shot["sprite"] = "dino_spit"
+					elif boss.kind == "baron" and boss.phase == 2:
 						shot["sprite"] = "crimson_rock"
 					g.projectiles.append(shot)
 					if boss.state == "throw":
@@ -1702,7 +1704,7 @@ func update_projectiles(g: Game, dt: float) -> void:
 		pr["x"] += pr["vx"] * dt
 		pr["y"] += pr["vy"] * dt
 		var b := Rect2(pr["x"], pr["y"], pr["w"], pr["h"])
-		var dust: String = {"snowball": "#e6f8ff", "lab_orb": "#81ed7f", "crimson_rock": "#e04450"}.get(pr.get("sprite", ""), "#c8b090")
+		var dust: String = {"snowball": "#e6f8ff", "lab_orb": "#81ed7f", "crimson_rock": "#e04450", "dino_spit": "#55e044"}.get(pr.get("sprite", ""), "#c8b090")
 		for t in tiles_overlapping(lvl, b):
 			if is_solid(t[2]):
 				pr["dead"] = true

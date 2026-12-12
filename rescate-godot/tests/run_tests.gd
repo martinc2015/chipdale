@@ -1210,6 +1210,7 @@ func audit_fix_checks() -> void:
 			continue
 		var expected: int = 2 if level == 1 else 1
 		var correct_burst: bool = g.projectiles.size() == 1
+		var dino_gap: float = b.state_t if level == 1 else 0.0
 		for shot_count in range(2, expected + 1):
 			for j in 16:
 				m.update_boss(g, m.DT)
@@ -1217,7 +1218,18 @@ func audit_fix_checks() -> void:
 			m.update_boss(g, m.DT)
 			correct_burst = correct_burst and g.projectiles.size() == shot_count
 		check("level %d throws %d projectile(s) per attack" % [level + 1, expected], correct_burst and b.state == "idle" and b.state_t > 0.75)
+		if level == 0:
+			check("first guardian keeps its ordinary rock", g.projectiles.size() == 1 and g.projectiles[0].get("sprite", "rock") == "rock")
 		if level == 1:
+			var spit: Image = m.S["dino_spit"]
+			var green: Color = spit.get_pixel(5, 5)
+			var outline := 0
+			for yy in spit.get_height():
+				for xx in spit.get_width():
+					if spit.get_pixel(xx, yy) == Art.C(ItemArt.OUT):
+						outline += 1
+			check("both Dino shots are bright green with a dark outline, unlike the life diamond", g.projectiles.size() == 2 and g.projectiles.all(func(shot): return shot.get("sprite") == "dino_spit") and green.g > green.r * 1.25 and green.g > green.b * 1.25 and outline >= 8 and spit.get_size() == Vector2i(10, 10) and spit.get_data() != m.S["life_gem"].get_data())
+			check("Dino burst keeps its 0.28-second gap and original flight", is_equal_approx(dino_gap, m.BOSS_BURST_GAP) and g.projectiles.all(func(shot): return shot["w"] == 10 and shot["h"] == 10 and absf(shot["vx"]) == 160.0 and shot["vy"] == -260.0))
 			g.projectiles.clear()
 			b.state = "throw"; b.state_t = 0.0
 			m.update_boss(g, m.DT)

@@ -248,8 +248,17 @@ static func _rock() -> Image:
 	_put(g, [[6, 6]], "d")
 	return _img(10, 10, g, {"r": "#b8a090", "R": "#7a6252", "l": "#e0d0c0", "d": "#5a4636"})
 
+static func _dino_spit() -> Image:
+	var g := {}
+	Art._disc(g, 5.0, 5.0, 4.0, 3.7, "g", "G")
+	_put(g, [[1, 3], [2, 2], [8, 2], [9, 4], [2, 7]], "g")
+	Art._disc(g, 4.5, 4.3, 2.1, 1.8, "h")
+	_put(g, [[3, 3], [4, 3]], "l")
+	return _img(10, 10, g, {"g": "#39db31", "G": "#178c32", "h": "#b8fa55", "l": "#efffc3"})
+
 static func build(S: Dictionary) -> void:
 	S["rock"] = _rock()
+	S["dino_spit"] = _dino_spit()
 	S["crimson_rock"] = _crimson_rock()
 	S["fireball"] = _fireball()
 	S["snowball"] = _snowball()
