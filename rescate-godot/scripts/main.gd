@@ -268,7 +268,7 @@ const BOSS_SPECS := [
 	{"name": "Yeti de Nieve", "hp": 8, "phase": 1, "kind": "yeti"},
 	{"name": "Autómata Guardián", "hp": 9, "phase": 1, "kind": "clock"},
 	{"name": "Científico Loco", "hp": 7, "phase": 1, "kind": "mad"},
-	{"name": "Barón Mapache", "hp": 12, "phase": 2, "kind": "baron"},
+	{"name": "Barón Mapache", "hp": 8, "phase": 2, "kind": "baron"},
 ]
 const BARON_CRIMSON_HP := 10
 const BARON_CRIMSON_WINDUP := 0.65
@@ -2648,7 +2648,7 @@ func draw_boss(b: Boss, time: float) -> void:
 func put_ui(img: Image, x: float, y: float) -> void:
 	fb.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(int(x), int(y)))
 
-# floating cards: lives per player, acorns + score, chapter + time
+# floating cards: lives per player, acorns + score, chapter
 func draw_hud(g: Game) -> int:
 	var x := 3
 	for p in g.players:
@@ -2684,9 +2684,7 @@ func draw_hud(g: Game) -> int:
 	text(sc, x + w2 - 5, score_y + 5, "#f8d858", 1, 2)
 	var chap := Story.roman(g.index)
 	var name: String = SHORT_NAMES[g.index].to_upper()
-	var secs := int(g.time)
-	var tm := "%d:%02d" % [secs / 60, secs % 60]
-	var w3 := 5 + PixelFont.width(chap) + 6 + PixelFont.width(name) + 8 + 10 + PixelFont.width(tm) + 5
+	var w3 := 5 + PixelFont.width(chap) + 6 + PixelFont.width(name) + 5
 	var x3 := frame_width - 3 - w3
 	var first_row_right := x + w2 + 3 if score_y == 3 else players_right
 	var y3 := 22 if phone_view_active and first_row_right > x3 else 3
@@ -2696,9 +2694,6 @@ func draw_hud(g: Game) -> int:
 	text(chap, x3 + 5, y3 + 5, "#f8d858")
 	var nx := x3 + 5 + PixelFont.width(chap) + 6
 	text(name, nx, y3 + 5, "#d8e8ff")
-	var cx := nx + PixelFont.width(name) + 8
-	put_ui(S["ui_clock"], cx, y3 + 4)
-	text(tm, cx + 10, y3 + 5, "#b8c8e0")
 	return maxi(score_y, y3) + 21
 
 var boss_trail := 1.0

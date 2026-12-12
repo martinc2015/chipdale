@@ -173,7 +173,7 @@ func baron_transform_checks() -> void:
 	m.menu_sel = 1
 	tap(KEY_ENTER)
 	wait_playing()
-	check("pause restart discards the old transition", m.game != g and m.game.boss.phase == 1 and m.game.boss.hp == 12 and m.game.boss.state != "transform")
+	check("pause restart discards the old transition", m.game != g and m.game.boss.phase == 1 and m.game.boss.hp == 8 and m.game.boss.state != "transform")
 
 func run() -> void:
 	frames(5)
@@ -595,8 +595,8 @@ func fortress_route_checks() -> void:
 	check("Fortaleza has all four new sentries", sentries.get(Vector2i(51, 10)) == "beetle"
 		and sentries.get(Vector2i(74, 6)) == "bat" and sentries.get(Vector2i(102, 9)) == "mole"
 		and sentries.get(Vector2i(119, 10)) == "jumper")
-	check("Fortaleza keeps the Baron's 12 opening HP and exactly two forms",
-		level.boss.kind == "baron" and level.boss.phases == 2 and level.boss.hp == 12)
+	check("Fortaleza keeps the Baron's 8 opening HP and exactly two forms",
+		level.boss.kind == "baron" and level.boss.phases == 2 and level.boss.hp == 8)
 
 func volcano_checks() -> void:
 	var story_before: bool = m.story_enabled
