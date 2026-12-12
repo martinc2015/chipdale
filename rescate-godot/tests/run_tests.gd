@@ -363,6 +363,54 @@ func meteor_view_checks(index: int) -> void:
 	m.frame_height = original_view.y
 	check("level %d standing cameras have a visible meteor target on desktop and mobile" % (index + 1), covered)
 
+func platform_drop_checks() -> void:
+	for kind in ["plank", "h", "v"]:
+		start(1)
+		var g = m.game
+		var player = g.players[0]
+		g.platforms.clear()
+		g.crates.clear()
+		g.enemies.clear()
+		g.items.clear()
+		g.boss = null
+		for tx in range(10, 19):
+			for row in range(2, 14):
+				m.set_tile(g.level, tx, row, ".")
+			m.set_tile(g.level, tx, 9, "P")
+			m.set_tile(g.level, tx, 12, "#")
+			if kind == "plank":
+				m.set_tile(g.level, tx, 6, "P")
+		if kind != "plank":
+			g.platforms.append(m.make_platform(13 * 16, 6 * 16 + 3, kind, 18, 35))
+		player.x = 14 * 16.0
+		player.y = 70.0
+		player.vy = 0.0
+		player.on_ground = false
+		for n in range(20):
+			m.tick(false)
+		var top: float = 96.0 if kind == "plank" else g.platforms[0]["y"]
+		check("player starts supported for down test " + kind, player.on_ground and is_equal_approx(player.box().end.y, top))
+		down(KEY_DOWN if kind != "v" else "TouchDown")
+		m.tick(false)
+		check("down immediately leaves support " + kind, not player.on_ground and player.vy > 0.0)
+		for n in range(28):
+			m.tick(false)
+		check("holding down lands on the next plank " + kind, player.on_ground and is_equal_approx(player.box().end.y, 144.0))
+		up(KEY_DOWN if kind != "v" else "TouchDown")
+		m.tick(false)
+		down(KEY_DOWN)
+		up(KEY_DOWN)
+		for n in range(28):
+			m.tick(false)
+		check("second tap reaches solid floor " + kind, player.on_ground and is_equal_approx(player.box().end.y, 192.0))
+		down(KEY_DOWN)
+		m.tick(false)
+		up(KEY_DOWN)
+		check("down on solid floor still crouches " + kind, player.crouching and player.on_ground
+			and is_equal_approx(player.box().end.y, 192.0) and player.lives == player.max_lives)
+	m.go_menu()
+
+
 func run() -> void:
 	m.meteor_rng.seed = 20261212
 	frames(5)
@@ -612,6 +660,7 @@ func run() -> void:
 	player_count_checks()
 	backdrop_prop_checks()
 	audit_fix_checks()
+	platform_drop_checks()
 	door_key_checks()
 	boss_gate_checks(0)
 	boss_gate_checks(1)

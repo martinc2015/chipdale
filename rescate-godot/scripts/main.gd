@@ -81,6 +81,8 @@ class Player extends Body:
 	var combo := 0
 	var out := false
 	var dust_t := 0.0
+	var drop_row := -1
+	var drop_moving := {}
 	func _init(px: float, py: float, i: int) -> void:
 		x = px; y = py; idx = i; skin = "hero" if i == 0 else "hero2"
 		w = 12; h = 15; bx = 2; by = 1; bw = 12; bh = 15
@@ -472,6 +474,7 @@ func read_input(ctrl: Dictionary) -> Dictionary:
 	return {
 		"left": held(ctrl["left"]), "right": held(ctrl["right"]), "up": up, "down": held(ctrl["down"]),
 		"jump_held": held(ctrl["jump"]), "jump": other_jump, "arrow_jump": arrow_jump, "act": act,
+		"drop": pressed(ctrl["down"]),
 	}
 
 const PAD_BUTTONS := ["Left", "Right", "Up", "Down", "Jump", "Act"]
@@ -779,7 +782,7 @@ func add_high_routes(g: Game) -> void:
 		g.items.append(Item.new((x0 - 2) * TILE, (gy - 1) * TILE, "sign"))
 
 # ------------------------------------------------------------------ physics helpers
-func move_and_collide(e, lvl: Dictionary, dt: float) -> void:
+func move_and_collide(e, lvl: Dictionary, dt: float, ignored_plank_row := -1) -> void:
 	var start_x: float = e.x
 	var start_y: float = e.y
 	var was_free := box_free(lvl, e.box())
@@ -811,7 +814,7 @@ func move_and_collide(e, lvl: Dictionary, dt: float) -> void:
 				e.y = ty * TILE + TILE - e.by
 			e.vy = 0.0
 			b = e.box()
-		elif t[2] == "P":
+		elif t[2] == "P" and ty != ignored_plank_row:
 			var prev_bottom: float = e.prev_y + e.by + b.size.y
 			if e.vy > 0 and prev_bottom <= ty * TILE + 6:
 				e.y = ty * TILE - b.size.y - e.by
@@ -1083,6 +1086,37 @@ func place_free(g: Game, c: Crate, x: float, y: float) -> bool:
 			return true
 	return false
 
+# Down ignores only the one-way support underfoot, not the next platform or solid terrain.
+func start_platform_drop(g: Game, p: Player) -> void:
+	if not p.on_ground:
+		return
+	var box := p.box()
+	var feet := box.end.y
+	var row := roundi(feet / TILE)
+	var on_plank := false
+	if absf(feet - row * TILE) < 0.01:
+		for tx in range(floori(box.position.x / TILE), floori((box.end.x - 0.001) / TILE) + 1):
+			var tile := tile_at(g.level, tx, row)
+			if is_solid(tile):
+				return
+			on_plank = on_plank or tile == "P"
+	if on_plank:
+		p.drop_row = row
+	else:
+		var support := {}
+		for mp in g.platforms:
+			# Platforms have already moved this tick; use their previous footprint.
+			if absf(feet - mp["prev_y"]) < 0.01 and box.position.x < mp["prev_x"] + mp["w"] and box.end.x > mp["prev_x"]:
+				support = mp
+				break
+		if support.is_empty():
+			return
+		p.drop_moving = support
+	p.on_ground = false
+	p.coyote = 0.0
+	p.jump_buffer = 0.0
+	p.vy = 65.0
+
 func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 	var lvl: Dictionary = g.level
 	if p.out:
@@ -1127,6 +1161,14 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 		if p.get(k) > 0:
 			p.set(k, p.get(k) - dt)
 
+	var feet_before_move := p.box().end.y
+	if p.drop_row >= 0 and feet_before_move > p.drop_row * TILE + 6.0:
+		p.drop_row = -1
+	if not p.drop_moving.is_empty() and feet_before_move > p.drop_moving["y"] + 6.0:
+		p.drop_moving = {}
+	if inp.get("drop", false) and not inp["act"]:
+		start_platform_drop(g, p)
+
 	var move := 0
 	if inp["left"]:
 		move -= 1
@@ -1162,7 +1204,7 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 
 	p.prev_y = p.y
 	var was_on_ground := p.on_ground
-	move_and_collide(p, lvl, dt)
+	move_and_collide(p, lvl, dt, p.drop_row)
 	var on_tiles := p.on_ground
 
 	# stand on resting crates and on the partner's head
@@ -1201,7 +1243,7 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 			g.particles.append({"x": p.x + 8 - signf(p.vx) * 5, "y": p.y + 15, "vx": -signf(p.vx) * 20, "vy": -12.0, "life": life, "max": life,
 				"col": FX.dust_color(g.level["theme"]), "size": 2, "grav": 0.0, "shape": "puff", "r0": 1.0, "grow": 1.5})
 
-	var on_platform := land_on_moving_platform(g, p, 6.0, 2.0)
+	var on_platform := land_on_moving_platform(g, p, 6.0, 2.0, p.drop_moving)
 	if on_platform:
 		p.coyote = 0.11
 
@@ -1312,6 +1354,8 @@ func place_at_safe_spot(g: Game, p: Player) -> void:
 		p.y = partner.y - 24 if fits(g, p, partner.x, partner.y - 24) else partner.y
 	else:
 		p.x = p.safe_x; p.y = p.safe_y - 4
+	p.drop_row = -1
+	p.drop_moving = {}
 	p.vx = 0; p.vy = 0
 	p.invuln = max(p.invuln, 1.6)
 	p.coyote = 0.0
@@ -2064,12 +2108,14 @@ func update_particles(g: Game, dt: float) -> void:
 
 # Different bodies keep their original corner tolerances. Resolve every
 # landing at the current top, because that already includes elevator motion.
-func land_on_moving_platform(g: Game, body: Body, previous_slack: float, approach_slack := 0.0) -> bool:
+func land_on_moving_platform(g: Game, body: Body, previous_slack: float, approach_slack := 0.0, ignored_platform := {}) -> bool:
 	if body.vy < 0.0:
 		return false
 	var box := body.box()
 	var previous_feet := body.prev_y + body.by + box.size.y
 	for mp in g.platforms:
+		if is_same(mp, ignored_platform):
+			continue
 		if box.position.x >= mp["x"] + mp["w"] or box.end.x <= mp["x"]:
 			continue
 		var previous_gap: float = previous_feet - mp["prev_y"]
@@ -2305,6 +2351,7 @@ func controls_rows() -> Array:
 			["A", "SALTAR"],
 			["B", "AGARRAR O TIRAR CAJAS"],
 			["ABAJO", "AGACHARSE O CUBRIRSE"],
+			["ABAJO", "BAJAR DE LA PLATAFORMA"],
 			["ARRIBA + B", "TIRAR HACIA ARRIBA"],
 			["ARRIBA O A", "ENTRAR POR LA PUERTA"],
 			["II", "PAUSA"],
@@ -2314,7 +2361,8 @@ func controls_rows() -> Array:
 		["SALTAR", "Z, ESPACIO, ARRIBA, K, 0, ENTER"],
 		["AGARRAR / TIRAR CAJA", "X, J, L, 1 O PUNTO"],
 		["TIRAR CAJA HACIA ARRIBA", "ARRIBA O W + X"],
-		["AGACHARSE / CUBRIRSE", "ABAJO O S"],
+		["AGACHARSE / CUBRIRSE", "ABAJO O S EN EL PISO"],
+		["BAJAR DE PLATAFORMA", "ABAJO O S"],
 		["ENTRAR POR LA PUERTA", "ARRIBA, W O SALTAR"],
 		["PAUSA", "ESC O P"],
 		["SONIDO", "M"],
