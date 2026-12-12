@@ -261,7 +261,9 @@ func baron_transform_checks() -> void:
 	m.damage_boss(g, b, b.hp, p)
 	m.toggle_pause()
 	tap(KEY_DOWN)
-	check("pause has no restart selection during the transformation", m.menu_sel == 0 and m.state == "paused")
+	check("pause offers only Continue and Main Menu during the transformation",
+		m.menu_sel == 1 and m.state == "paused" and m.PAUSE_ITEMS == ["CONTINUAR", "VOLVER AL MENÚ PRINCIPAL"])
+	tap(KEY_UP)
 	tap(KEY_ENTER)
 	wait_playing()
 	check("Continue resumes the same transformation without resetting it", m.game == g and b.phase == 2 and b.hp == 8 and b.state == "transform")
@@ -601,6 +603,7 @@ func run() -> void:
 	check("both out -> game over", m.state == "gameover")
 	shot("10-gameover")
 	life_reserve_checks()
+	pause_exit_checks()
 	pit_invulnerability_checks()
 	thrown_crate_and_input_checks()
 	web_progress_checks()
@@ -712,12 +715,47 @@ func life_reserve_checks() -> void:
 	g = m.game
 	m.toggle_pause()
 	tap(KEY_DOWN)
+	check("Down selects Main Menu without leaving the paused game", m.menu_sel == 1 and m.state == "paused" and m.game == g)
 	tap(KEY_UP)
-	check("arrows do not change the only pause selection", m.menu_sel == 0 and m.state == "paused")
+	check("Up returns the selection to Continue", m.menu_sel == 0 and m.state == "paused")
 	tap(KEY_ENTER)
 	wait_playing()
 	p = m.game.players[0]
 	check("Continuar leaves hearts, attempts and current level intact", m.game == g and m.level_index == 1 and p.attempts == 3 and p.lives == 2)
+
+func pause_exit_checks() -> void:
+	var original_path: String = m.save_path
+	var original_unlock: int = m.unlocked
+	m.save_path = "user://test_pause_exit.json"
+	if FileAccess.file_exists(m.save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(m.save_path))
+	start(1, 2)
+	m.unlocked = 3
+	m.write_save()
+	var g = m.game
+	m.show_msg("Mensaje del nivel")
+	m.toggle_pause()
+	tap(KEY_DOWN)
+	tap(KEY_ENTER)
+	check("keyboard returns to the main menu and discards only the current run",
+		m.state == "menu" and m.game == null and m.menu_sel == 0 and m.synth.current_music == "menu"
+		and m.msg_text.is_empty() and m.unlocked == 3 and m.read_save_file(m.save_path).get("unlocked") == 3)
+	tap(KEY_DOWN)
+	tap(KEY_ENTER)
+	check("the unlocked level remains selectable after leaving the run", m.state == "levelselect" and m.menu_sel == 2)
+	tap(KEY_ENTER)
+	wait_playing()
+	check("starting again loads a fresh attempt", m.level_index == 2 and m.game != g and m.game.players[0].attempts == 5)
+	m._on_web_touch(["pause", true])
+	m._on_web_touch(["down", true])
+	frames(1)
+	m._on_web_touch(["down", false])
+	m._on_web_touch(["jump", true])
+	frames(1)
+	m._on_web_touch(["jump", false])
+	check("touch controls also return to the main menu", m.state == "menu" and m.game == null and m.unlocked == 3)
+	m.save_path = original_path
+	m.unlocked = original_unlock
 
 func thrown_crate_and_input_checks() -> void:
 	for level in [5, 6]:

@@ -2214,6 +2214,8 @@ func go_menu() -> void:
 	state = "menu"
 	game = null
 	menu_sel = 0
+	msg_text = ""
+	msg_t = 0.0
 	synth.play_music("menu")
 
 func toggle_mute() -> void:
@@ -2288,10 +2290,16 @@ func update_level_select() -> void:
 		else:
 			synth.play("bump")
 
+const PAUSE_ITEMS := ["CONTINUAR", "VOLVER AL MENÚ PRINCIPAL"]
+
 func update_pause_menu() -> void:
+	menu_nav(PAUSE_ITEMS.size())
 	if pressed(MENU_OK):
 		synth.play("select")
-		toggle_pause()
+		if menu_sel == 0:
+			toggle_pause()
+		else:
+			go_menu()
 
 func update_end_menu() -> void:
 	if end_t > 0:
@@ -2513,7 +2521,7 @@ func render() -> void:
 				draw_danger()
 		"paused":
 			fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
-			draw_panel_menu("PAUSA", ["CONTINUAR"], [])
+			draw_panel_menu("PAUSA", PAUSE_ITEMS, [])
 		"gameover":
 			fb.blend_rect(pause_dither, Rect2i(0, 0, frame_width, frame_height), Vector2i.ZERO)
 			draw_panel_menu("GAME OVER", ["VOLVER AL MENÚ"], ["Puntuación: %d" % total_score()])
