@@ -1205,7 +1205,7 @@ func player_count_checks() -> void:
 	check("an old save with 2 players still opens in 1 player", m.num_players == 1, str(m.num_players))
 	m.go_menu()
 	frames(2)
-	check("title menu omits the cooperative option", m.menu_items() == ["JUGAR", "NIVELES", "SONIDO: ON", "SALIR DEL JUEGO"], str(m.menu_items()))
+	check("title menu omits the cooperative option", m.menu_items() == ["JUGAR", "NIVELES", "SONIDO: ON", "CONTROLES", "SALIR DEL JUEGO"], str(m.menu_items()))
 	m.menu_sel = 0
 	tap(KEY_DOWN)
 	check("keyboard skips directly from JUGAR to NIVELES", m.menu_sel == 1 and m.menu_items()[m.menu_sel] == "NIVELES", str(m.menu_items()))
@@ -1217,6 +1217,25 @@ func player_count_checks() -> void:
 	tap(KEY_RIGHT)
 	check("SONIDO stays selectable and toggles sound", m.menu_sel == 2 and m.synth.muted, str(m.menu_items()))
 	tap(KEY_RIGHT)
+	tap(KEY_DOWN)
+	tap(KEY_ENTER)
+	check("CONTROLES opens from the main menu", m.state == "controls", m.state)
+	check("keyboard help matches the primary move, jump and crate controls",
+		m.controls_rows()[0][1].contains("A/D") and m.controls_rows()[1][1].contains("ESPACIO")
+		and m.controls_rows()[2][1].contains("X"))
+	tap(KEY_ESCAPE)
+	check("Escape returns from help with CONTROLES selected", m.state == "menu" and m.menu_sel == m.CONTROLS_MENU_ROW)
+	m.web_touch_enabled = true
+	m.set_key("TouchJump", true)
+	frames(1)
+	m.set_key("TouchJump", false)
+	check("touch help exposes A for jump and B for crates",
+		m.state == "controls" and ["A", "SALTAR"] in m.controls_rows() and ["B", "AGARRAR O TIRAR CAJAS"] in m.controls_rows())
+	m.set_key("TouchBox", true)
+	frames(1)
+	m.set_key("TouchBox", false)
+	check("B returns from touch help", m.state == "menu" and m.menu_sel == m.CONTROLS_MENU_ROW)
+	m.web_touch_enabled = false
 	m.num_players = 2
 	m.write_save()
 	m.num_players = 1

@@ -221,6 +221,9 @@ var unlocked := 1
 const WEB_PROGRESS_KEY := "chipdale.highestUnlockedLevel.v1"
 var num_players := 1
 var menu_sel := 0
+var title_menu_hit := Rect2()
+var title_controls_hit := Rect2()
+var controls_back_hit := Rect2()
 var intro_t := 0.0
 # story scenes: a list of panels shown with typed text; story_done runs when they end
 var story_enabled := true
@@ -428,12 +431,18 @@ func _input(event: InputEvent) -> void:
 			if (code == KEY_ESCAPE or code == KEY_P) and (state == "playing" or state == "paused"):
 				toggle_pause()
 				just[code] = false
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and state == "menu":
-		# a click outside the menu panel (112,82,160x68) only unlocks/starts the
-		# menu music (browser autoplay policies); the mouse never drives the menu
-		var p := view.to_local(event.position) - Vector2(layout_offset)
-		var panel_top := 90.0 if phone_view_active else 82.0
-		if p.x < 112.0 or p.x > 272.0 or p.y < panel_top or p.y > panel_top + 68.0:
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var pointer := view.to_local(event.position)
+		if state == "menu" and title_controls_hit.has_point(pointer):
+			synth.unlock_music("menu")
+			synth.play("select")
+			open_controls()
+			get_viewport().set_input_as_handled()
+		elif state == "controls" and controls_back_hit.has_point(pointer):
+			close_controls()
+			get_viewport().set_input_as_handled()
+		elif state == "menu" and not title_menu_hit.has_point(pointer):
+			# A click outside the menu still unlocks music without selecting an action.
 			synth.unlock_music("menu")
 
 func set_key(code, down: bool) -> void:
@@ -550,6 +559,7 @@ func tick(draw_frame := true) -> void:
 		msg_t -= DT
 	match state:
 		"menu": update_menu()
+		"controls": update_controls()
 		"levelselect": update_level_select()
 		"story": update_story()
 		"intro":
@@ -2232,12 +2242,13 @@ func total_score() -> int:
 # ------------------------------------------------------------------ menus
 # Main-menu rows: vertical position of the first option.
 const MENU_OPTIONS_Y := 69.0
+const CONTROLS_MENU_ROW := 3
 const TITLE_CRATE_TOP_INSET := 50
 const TITLE_GROUND_HEIGHT := 12
 const MENU_FOOTER_LINE_GAP := 9
 
 func menu_items() -> Array:
-	var items := ["JUGAR", "NIVELES", "SONIDO: %s" % ("OFF" if synth.muted else "ON")]
+	var items := ["JUGAR", "NIVELES", "SONIDO: %s" % ("OFF" if synth.muted else "ON"), "CONTROLES"]
 	# browsers have no window to quit from: the web build omits the exit row
 	if not OS.has_feature("web"):
 		items.append("SALIR DEL JUEGO")
@@ -2267,7 +2278,48 @@ func menu_activate() -> void:
 			state = "levelselect"
 			menu_sel = maxi(0, unlocked - 1)
 		2: toggle_mute()
-		3: quit_game()
+		CONTROLS_MENU_ROW: open_controls()
+		4: quit_game()
+
+func open_controls() -> void:
+	state = "controls"
+	menu_sel = CONTROLS_MENU_ROW
+	msg_t = 0.0
+
+
+func close_controls() -> void:
+	synth.play("select")
+	state = "menu"
+	menu_sel = CONTROLS_MENU_ROW
+
+
+func update_controls() -> void:
+	if pressed(MENU_BACK) or pressed(MENU_OK):
+		close_controls()
+
+
+func controls_rows() -> Array:
+	if web_touch_enabled:
+		return [
+			["IZQ/DER", "MOVERSE"],
+			["A", "SALTAR"],
+			["B", "AGARRAR O TIRAR CAJAS"],
+			["ABAJO", "AGACHARSE O CUBRIRSE"],
+			["ARRIBA + B", "TIRAR HACIA ARRIBA"],
+			["ARRIBA O A", "ENTRAR POR LA PUERTA"],
+			["II", "PAUSA"],
+		]
+	return [
+		["MOVERSE", "FLECHAS IZQ./DER. O A/D"],
+		["SALTAR", "Z, ESPACIO, ARRIBA, K, 0, ENTER"],
+		["AGARRAR / TIRAR CAJA", "X, J, L, 1 O PUNTO"],
+		["TIRAR CAJA HACIA ARRIBA", "ARRIBA O W + X"],
+		["AGACHARSE / CUBRIRSE", "ABAJO O S"],
+		["ENTRAR POR LA PUERTA", "ARRIBA, W O SALTAR"],
+		["PAUSA", "ESC O P"],
+		["SONIDO", "M"],
+	]
+
 
 func quit_game() -> void:
 	get_tree().quit()
@@ -2513,6 +2565,7 @@ func render() -> void:
 	ox = 0; oy = 0
 	match state:
 		"menu": draw_main_menu()
+		"controls": draw_controls()
 		"levelselect": draw_level_select()
 		"intro": draw_intro()
 		"story": draw_story(show_level)
@@ -3124,8 +3177,12 @@ func draw_main_menu() -> void:
 	Art.R(fb, frame_width / 2.0 - 90, 52 + lift, 180, 1, "#c89040")
 	text("LA BELLOTA DE ÁMBAR", frame_width / 2.0, 55 + lift, "#f8e8c0", 1, 1)
 	var menu_y := top + 14
-	draw_panel(layout_offset.x + 112, menu_y + 67, W - 224, 39)
-	draw_options(menu_items(), menu_y + MENU_OPTIONS_Y, menu_sel, true)
+	var items := menu_items()
+	title_menu_hit = Rect2(layout_offset.x + 112, menu_y + 67, W - 224, items.size() * 12 + 3)
+	title_controls_hit = Rect2(title_menu_hit.position.x, menu_y + MENU_OPTIONS_Y + CONTROLS_MENU_ROW * 12 - 2,
+		title_menu_hit.size.x, 12)
+	draw_panel(title_menu_hit.position.x, title_menu_hit.position.y, title_menu_hit.size.x, title_menu_hit.size.y)
+	draw_options(items, menu_y + MENU_OPTIONS_Y, menu_sel, true)
 	draw_main_menu_footer()
 
 func main_menu_footer_lines() -> Array[String]:
@@ -3216,9 +3273,35 @@ func draw_phone_main_menu() -> void:
 	else:
 		text("LA BELLOTA DE ÁMBAR", logo_x, logo_y + (32 if stacked_compact else 42), "#f8e8c0", 1, 1)
 	panel_y += clampf(available_bottom - panel_y - panel_height - 4.0, 0.0, 9.0)
-	draw_panel(panel_x - width / 2.0, panel_y, width, panel_height)
-	draw_phone_options(items, panel_x, panel_y + (3 if stacked_compact else 8), width, option_step)
+	var options_y := panel_y + (3 if stacked_compact else 8)
+	title_menu_hit = Rect2(panel_x - width / 2.0, panel_y, width, panel_height)
+	title_controls_hit = Rect2(title_menu_hit.position.x, options_y + CONTROLS_MENU_ROW * option_step - 2.0,
+		title_menu_hit.size.x, option_step)
+	draw_panel(title_menu_hit.position.x, title_menu_hit.position.y, title_menu_hit.size.x, title_menu_hit.size.y)
+	draw_phone_options(items, panel_x, options_y, width, option_step)
 	draw_main_menu_footer()
+
+
+func draw_controls() -> void:
+	var rows := controls_rows()
+	var box_width := mini(frame_width - 20, 360)
+	var box_height := 64 + rows.size() * 13
+	var center := frame_width / 2.0
+	var left_edge := center - box_width / 2.0
+	var top := (frame_height - box_height) / 2.0
+	var column_two := left_edge + (74 if web_touch_enabled else 157)
+	draw_panel(left_edge, top, box_width, box_height)
+	text("CONTROLES", center, top + 7, "#f8d858", 2, 1)
+	text("MANDOS TÁCTILES" if web_touch_enabled else "TECLADO WEB", center, top + 24, "#d8d8ee", 1, 1)
+	for index in rows.size():
+		var y := top + 39 + index * 13
+		if index % 2 == 0:
+			Art.R(fb, left_edge + 5, y - 2, box_width - 10, 12, "#363650")
+		text(rows[index][0], left_edge + 9, y, "#ffe090" if web_touch_enabled else "#f8f8f8")
+		text(rows[index][1], column_two, y, "#f8f8f8" if web_touch_enabled else "#ffe090")
+	controls_back_hit = Rect2(center - 38, top + box_height - 19, 76, 15)
+	Art.R(fb, controls_back_hit.position.x, controls_back_hit.position.y, controls_back_hit.size.x, controls_back_hit.size.y, "#48326a")
+	text("VOLVER", center, controls_back_hit.position.y + 4, "#ffe090", 1, 1)
 
 func draw_level_select() -> void:
 	var top := layout_offset.y
