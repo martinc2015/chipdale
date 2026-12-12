@@ -170,7 +170,7 @@ func baron_transform_checks() -> void:
 	var hearts: int = p.lives
 	var position := Vector2(p.x, p.y)
 	m.damage_boss(g, b, b.hp, p)
-	check("first defeat begins the longer crimson transition", b.state == "transform" and is_equal_approx(b.state_t, m.BARON_TRANSFORM_TIME) and b.name == "Barón Mapache" and b.hp == 8 and b.shots_per_burst == 2 and g.projectiles.is_empty())
+	check("first defeat begins a three-second crimson transition", is_equal_approx(m.BARON_TRANSFORM_TIME, 3.0) and b.state == "transform" and is_equal_approx(b.state_t, m.BARON_TRANSFORM_TIME) and b.name == "Barón Mapache" and b.hp == 8 and b.shots_per_burst == 2 and g.projectiles.is_empty())
 	var cue: AudioStreamWAV = m.synth.music["crimson_shift"]
 	check("crimson score starts on transformation and loops only its combat section", m.synth.current_music == "crimson_shift" and cue.loop_mode == AudioStreamWAV.LOOP_FORWARD and absf(float(cue.loop_begin) / cue.mix_rate - m.BARON_TRANSFORM_TIME) < 0.02 and cue.get_length() > 8.0)
 	var hp_before: int = b.hp
