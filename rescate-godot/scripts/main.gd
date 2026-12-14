@@ -360,7 +360,7 @@ func _ready() -> void:
 	S = Art.build_sprites()
 	T = Art.build_tiles()
 	synth = Synth.new()
-	synth.use_baked_music = web_touch_enabled
+	synth.use_baked_music = OS.has_feature("web")
 	add_child(synth)
 	load_save()
 	load_web_progress()
@@ -375,7 +375,6 @@ func _on_web_touch(args: Array) -> void:
 	var down: bool = args[1]
 	if control == "mode":
 		web_touch_enabled = down
-		synth.use_baked_music = down
 		return
 	if control == "phone":
 		web_phone_view = down

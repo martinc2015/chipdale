@@ -57,13 +57,22 @@ static func flipped(img: Image) -> Image:
 
 # ------------------------------------------------------------------ sprites
 static func make_pause_dither(width: int, height: int) -> Image:
-	var dith := new_img(width, height)
-	for y in height:
-		var x := y & 1
-		while x < width:
-			dith.set_pixel(x, y, Color(0, 0, 0, 1))
-			x += 2
-	return dith
+	# Repeat two scanlines instead of calling set_pixel for half the screen
+	# on each window resize. The alpha checkerboard is pixel-for-pixel identical.
+	var odd := PackedByteArray([0, 0, 0, 255, 0, 0, 0, 0])
+	var even := PackedByteArray([0, 0, 0, 0, 0, 0, 0, 255])
+	var row_bytes := width * 4
+	while odd.size() < row_bytes:
+		odd.append_array(odd.duplicate())
+		even.append_array(even.duplicate())
+	odd.resize(row_bytes)
+	even.resize(row_bytes)
+	odd.append_array(even)
+	var total := row_bytes * height
+	while odd.size() < total:
+		odd.append_array(odd.duplicate())
+	odd.resize(total)
+	return Image.create_from_data(width, height, false, Image.FORMAT_RGBA8, odd)
 
 static func build_sprites() -> Dictionary:
 	var S := {}

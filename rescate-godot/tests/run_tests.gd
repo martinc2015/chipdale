@@ -53,6 +53,16 @@ func wait_playing() -> void:
 	while m.state != "playing" and n < 400:
 		frames(1); n += 1
 
+func check_pause_checkerboard() -> void:
+	for dimensions: Vector2i in [Vector2i(1, 1), Vector2i(3, 5), Vector2i(384, 224), Vector2i(412, 687)]:
+		var expected := Art.new_img(dimensions.x, dimensions.y)
+		for y in dimensions.y:
+			for x in range(y & 1, dimensions.x, 2):
+				expected.set_pixel(x, y, Color.BLACK)
+		var actual := Art.make_pause_dither(dimensions.x, dimensions.y)
+		check("pause checkerboard matches every pixel at %s" % dimensions, expected.get_data() == actual.get_data())
+
+
 func check_boss_life_reward() -> void:
 	for remaining in [5, 2]:
 		start(2)
@@ -412,6 +422,7 @@ func platform_drop_checks() -> void:
 
 
 func run() -> void:
+	check_pause_checkerboard()
 	m.meteor_rng.seed = 20261212
 	frames(5)
 	shot("00-menu")

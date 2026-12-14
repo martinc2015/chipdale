@@ -1,4 +1,4 @@
-# Chiptune effects and procedural music. Mobile web uses a pre-rendered copy of the score.
+# Chiptune effects and procedural music. The browser uses a pre-rendered copy of the score.
 extends Node
 class_name Synth
 
@@ -85,9 +85,10 @@ func _ready() -> void:
 		pool.append(p)
 	music_player = AudioStreamPlayer.new()
 	add_child(music_player)
-	for k in SFX_DEFS:
-		sfx[k] = _render(SFX_DEFS[k])
-	# music is rendered the first time it plays (keeps start-up fast, also on the web)
+	if not OS.has_feature("web"):
+		for k in SFX_DEFS:
+			sfx[k] = _render(SFX_DEFS[k])
+	# In browsers, generate each effect only when first heard, not before the menu.
 
 func _tone(buf: PackedFloat32Array, f1: float, f2: float, dur: float, wave: String, vol: float, when: float) -> void:
 	var start := int(when * RATE)
@@ -199,8 +200,10 @@ func _to_wav(buf: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
 	return w
 
 func play(name: String) -> void:
-	if muted or not sfx.has(name):
+	if muted or not SFX_DEFS.has(name):
 		return
+	if not sfx.has(name):
+		sfx[name] = _render(SFX_DEFS[name])
 	var p := pool[next_player]
 	next_player = (next_player + 1) % pool.size()
 	p.stream = sfx[name]
