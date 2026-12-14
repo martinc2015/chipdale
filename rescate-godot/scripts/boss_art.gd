@@ -8,9 +8,12 @@ const SZ := 40
 
 static func _img(g: Dictionary, pal: Dictionary) -> Image:
 	var img := Art.new_img(SZ, SZ)
+	var rims := Art.rim_palette(pal, OUT)
 	for p in g:
 		if p.x >= 0 and p.x < SZ and p.y >= 0 and p.y < SZ:
-			img.set_pixel(p.x, p.y, Art.C(OUT if g[p] == "o" else pal[g[p]]))
+			var key: String = g[p]
+			var rim: bool = key != "o" and p.x < 20 and g.get(p + Vector2i.UP) == "o"
+			img.set_pixel(p.x, p.y, rims[key] if rim else Art.C(OUT if key == "o" else pal[key]))
 	return img
 
 static func _px(g: Dictionary, pts: Array, key: String) -> void:

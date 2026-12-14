@@ -116,16 +116,19 @@ static func dust_color(theme: String) -> String:
 		_: return "#b0a0bc"
 
 # translucent HUD card with a dark rim, a faint top light and rounded corners
-static func panel(w: int, h: int) -> Image:
-	var key := "panel|%d|%d" % [w, h]
+static func panel(w: int, h: int, accent := "#b1bbd8") -> Image:
+	var key := "panel|%d|%d|%s" % [w, h, accent]
 	if _cache.has(key):
 		return _cache[key]
 	var img := Art.new_img(w, h)
-	img.fill_rect(Rect2i(1, 1, w - 2, h - 2), Color(0.08, 0.04, 0.12, 0.72))
+	img.fill_rect(Rect2i(1, 1, w - 2, h - 2), Color("#171625e8"))
 	var rim := Color(0.03, 0.02, 0.05, 0.92)
 	img.fill_rect(Rect2i(1, 0, w - 2, 1), rim); img.fill_rect(Rect2i(1, h - 1, w - 2, 1), rim)
 	img.fill_rect(Rect2i(0, 1, 1, h - 2), rim); img.fill_rect(Rect2i(w - 1, 1, 1, h - 2), rim)
-	img.fill_rect(Rect2i(2, 1, w - 4, 1), Color(1, 0.95, 0.85, 0.16))
-	img.fill_rect(Rect2i(2, h - 2, w - 4, 1), Color(0, 0, 0, 0.25))
+	var edge := Color(accent)
+	img.fill_rect(Rect2i(2, 1, w - 4, 1), Color("#211b30").lerp(edge, 0.58))
+	img.fill_rect(Rect2i(2, h - 2, w - 4, 1), Color("#211b30").lerp(edge, 0.16))
+	img.set_pixel(1, 2, edge)
+	img.set_pixel(w - 2, 2, edge)
 	_cache[key] = img
 	return img

@@ -599,7 +599,7 @@ func load_level(index: int) -> Game:
 	var rows: Array = []
 	for r in def["map"]:
 		rows.append(r)
-	g.level = {"map": rows, "width": rows[0].length(), "height": rows.size(), "theme": def["theme"],
+	g.level = {"id": def["id"], "map": rows, "width": rows[0].length(), "height": rows.size(), "theme": def["theme"],
 		"hint": def["hint"], "music": def["music"], "gate": int(def.get("gate", 0)), "index": index}
 	var lvl: Dictionary = g.level
 	var spawn := Vector2(32, 32)
@@ -2677,7 +2677,9 @@ func render_game(g: Game) -> int:
 	var camera := baron_transform_camera(g, follow, max_x, max_y)
 	var cam_x := floorf(camera.x)
 	var cam_y := floorf(camera.y)
-	draw_level_backdrop(lvl["theme"], cam_x, g.time)
+	# Render-only art identity: terrain, hazards and physics keep the original theme.
+	var visuals: String = Art.scene_theme(lvl)
+	draw_level_backdrop(visuals, cam_x, g.time)
 	var transforming: bool = g.boss != null and g.boss.state == "transform"
 	var shake_view := g.shake > 0 and not web_phone_view and not transforming
 	ox = cam_x - (fxr.randf_range(-2, 2) if shake_view else 0.0)
@@ -2727,7 +2729,7 @@ func render_game(g: Game) -> int:
 			blit(e[0], e[1], e[2])
 	for mp in g.platforms:
 		for k in 3:
-			blit(TileArt.plat(T, th, k == 0, k == 2), mp["x"] + k * 16, mp["y"] - 4)
+			blit(TileArt.plat(T, th, k == 0, k == 2, visuals), mp["x"] + k * 16, mp["y"] - 4)
 	draw_boss_gate(g)
 	draw_shadows(g, cam_x)
 	if g.exit != null:
@@ -3106,6 +3108,7 @@ func put_ui(img: Image, x: float, y: float) -> void:
 
 # floating cards: lives per player, acorns + score, chapter
 func draw_hud(g: Game) -> int:
+	var accent := Art.scene_accent(Art.scene_theme(g.level))
 	var x := 3
 	for p in g.players:
 		var attempts := str(p.attempts)
@@ -3113,7 +3116,7 @@ func draw_hud(g: Game) -> int:
 		var face_x := mark_x + 9
 		var hearts_x := face_x + 18
 		var w: int = hearts_x - x + (31 if p.out else p.max_lives * 9) + 3
-		put_ui(FX.panel(w, 17), x, 3)
+		put_ui(FX.panel(w, 17, accent), x, 3)
 		text(attempts, x + 3, 8, "#f8d858")
 		# A small x sits on the numeral's baseline, rather than using the full-height X glyph.
 		for i in 5:
@@ -3141,7 +3144,7 @@ func draw_hud(g: Game) -> int:
 	var score_y := 22 if phone_view_active and x + w2 > frame_width - 3 else 3
 	if score_y == 22:
 		x = 3
-	put_ui(FX.panel(w2, 17), x, score_y)
+	put_ui(FX.panel(w2, 17, accent), x, score_y)
 	put_ui(S["nut"], x + 3, score_y + 2)
 	text(cnt, x + 16, score_y + 5, "#f8d8a8")
 	text(sc, x + w2 - 5, score_y + 5, "#f8d858", 1, 2)
@@ -3153,7 +3156,7 @@ func draw_hud(g: Game) -> int:
 	var y3 := 22 if phone_view_active and first_row_right > x3 else 3
 	if y3 == score_y and y3 > 3 and x + w2 + 3 > x3:
 		y3 += 19
-	put_ui(FX.panel(w3, 17), x3, y3)
+	put_ui(FX.panel(w3, 17, accent), x3, y3)
 	text(chap, x3 + 5, y3 + 5, "#f8d858")
 	var nx := x3 + 5 + PixelFont.width(chap) + 6
 	text(name, nx, y3 + 5, "#d8e8ff")
@@ -3167,7 +3170,7 @@ func draw_boss_bar(b: Boss, by: float) -> void:
 	boss_trail = frac if boss_trail < frac else move_toward(boss_trail, frac, DT * 0.5)
 	var bw := 170.0
 	var bx := round((frame_width - bw) / 2.0)
-	put_ui(FX.panel(int(bw) + 10, 22), bx - 5, by)
+	put_ui(FX.panel(int(bw) + 10, 22, "#c16b78"), bx - 5, by)
 	text(b.name.to_upper(), frame_width / 2.0, by + 3, "#f8e0b0", 1, 1)
 	var y := by + 12
 	Art.R(fb, bx, y, bw, 6, "#3a0c14")
@@ -3181,9 +3184,14 @@ func draw_boss_bar(b: Boss, by: float) -> void:
 			Art.R(fb, bx + round(bw * i / b.max_hp), y, 1, 6, "#2a0810")
 
 func draw_panel(x: float, y: float, w: float, h: float) -> void:
-	Art.R(fb, x - 4, y - 4, w + 8, h + 8, "#101018")
-	Art.R(fb, x - 2, y - 2, w + 4, h + 4, "#6850b0")
-	Art.R(fb, x, y, w, h, "#282840")
+	Art.R(fb, x - 3, y - 3, w + 6, h + 7, "#0b0c18")
+	Art.R(fb, x - 2, y - 2, w + 4, h + 4, "#775578")
+	Art.R(fb, x, y, w, h, "#211e37")
+	Art.R(fb, x, y - 1, w, 1, "#bc8a63")
+	Art.R(fb, x + 1, y + h, w - 2, 1, "#543e61")
+	for corner_x in [x, x + w - 2]:
+		Art.R(fb, corner_x, y - 2, 2, 2, "#edba76")
+		Art.R(fb, corner_x, y + h, 2, 1, "#9a6b64")
 
 # Use the menu's own glyphs and shadow at intermediate sizes, with no blurred pixels.
 func draw_menu_text(label: String, center: float, y: float, col: String, scale: float, shadow := true) -> void:
@@ -3202,6 +3210,8 @@ func draw_options(items: Array, y: float, sel: int, main_menu := false) -> void:
 		var center := frame_width / 2.0
 		var row := y + i * (12 if main_menu else 14)
 		if main_menu:
+			if i == sel:
+				draw_menu_selection(center, row - 1, title_menu_hit.size.x - 10, 11)
 			draw_menu_text(items[i], center, row, col, 1.5)
 		else:
 			text(items[i], center, row, col, 1, 1)
@@ -3278,13 +3288,22 @@ func draw_menu_version(lines: Array[String], center: float, y: float, scale: flo
 	for i in lines.size():
 		draw_menu_text(lines[i], center, y + i * line_gap, "#f8f8f8", scale, false)
 
+func draw_menu_selection(center: float, y: float, width: float, height: int) -> void:
+	var x := center - width / 2.0
+	Art.R(fb, x, y, width, height, "#503749")
+	Art.R(fb, x + 1, y, width - 2, 1, "#9a6a54")
+	Art.R(fb, x + 1, y + height - 1, width - 2, 1, "#382839")
+	Art.R(fb, x, y + 2, 1, height - 4, "#e7b56b")
+	Art.R(fb, x + width - 1, y + 2, 1, height - 4, "#e7b56b")
+
+
 func draw_phone_options(items: Array, center: float, top: float, width: int, step := 22) -> void:
 	for i in items.size():
 		var y := top + i * step
 		var label: String = items[i]
 		var col := "#ffe090" if i == menu_sel else "#ffffff"
 		if i == menu_sel:
-			Art.R(fb, center - width / 2.0 + 5, y - (3 if step == 22 else 2), width - 10, step - 2, "#48326a")
+			draw_menu_selection(center, y - (3 if step == 22 else 2), width - 10, step - 2)
 		if step < 22:
 			draw_menu_text(label, center, y, col, 1.5)
 		else:

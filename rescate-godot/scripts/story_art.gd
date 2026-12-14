@@ -81,12 +81,26 @@ static func draw_scene(img: Image, scene: String, t: float, S: Dictionary) -> vo
 		"night", "title":
 			var ox := 120.0 if scene == "night" else 44.0
 			var bottom_offset := height - H if scene == "title" else 0
-			gradient(img, "night", ["#06061a", "#0e1238", "#1a2058", "#2a2a6a", "#3a2a5a", "#1a1030"], 90)
+			if scene == "title":
+				gradient(img, "amber_title", ["#091025", "#131e3a", "#243052", "#3a426a", "#4e4b6d", "#212837"], 76)
+				put(img, Backdrop.glow(38, "#bdcedf", 0.17), width - 104, 8)
+				hills(img, 153 + bottom_offset, 19, 66, 28, "#2d3856")
+				hills(img, 172 + bottom_offset, 24, 46, 70, "#223145")
+			else:
+				gradient(img, "night", ["#06061a", "#0e1238", "#1a2058", "#2a2a6a", "#3a2a5a", "#1a1030"], 90)
 			Scenery.ball(img, width - 66, 46, 22, 22, "#f8f0c8", "#ffffff", "#c8c0a0")
 			Scenery.ell(img, width - 74, 40, 4, 3, "#d8d0a8"); Scenery.ell(img, width - 58, 54, 5, 3, "#d8d0a8")
-			hills(img, 170 + bottom_offset, 30, 50, t * 2, "#161a3c")
+			hills(img, 174 + bottom_offset, 25, 52, t * 2, "#152739" if scene == "title" else "#161a3c")
 			oak(img, ox, 196 + bottom_offset, "#0a0c20", "#0c1028")
-			hills(img, 200 + bottom_offset, 14, 30, 40, "#080a18")
+			hills(img, 200 + bottom_offset, 14, 30, 40, "#080f19" if scene == "title" else "#080a18")
+			if scene == "title":
+				put(img, Backdrop.glow(31, "#ffad48", 0.24), ox - 31, bottom_offset - 1)
+				for k in ceili(width / 27.0):
+					var gx := float(k * 27 + (k * 23) % 13)
+					var gy := height - 18.0 - (k * 5) % 9
+					R(img, gx - 2, gy + 1, 5, 1, "#263f3c")
+					R(img, gx, gy - 2, 1, 3, "#30534a")
+					R(img, gx - 1, gy - 3, 2, 1, "#597361")
 			acorn(img, ox, 30 + bottom_offset, t, 1.0 if scene == "night" else 0.8)
 			for k in ceili(12.0 * width / W):
 				var fx := fmod(k * 53.0 + t * (8 + k), width)

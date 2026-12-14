@@ -64,12 +64,39 @@ static func _px(img: Image, pts: Array, col: String) -> void:
 		if p[0] >= 0 and p[0] < img.get_width() and p[1] >= 0 and p[1] < img.get_height():
 			img.set_pixel(p[0], p[1], c)
 
+# Paint the material, never the hitbox. Kept on the cached tile images;
+# the render loop still uses the same number of blits.
+static func _material(img: Image, visuals: String) -> void:
+	var tint := Color("#bf7f7b") if visuals == "rooftops" else Color("#5da5a0")
+	var amount := 0.30 if visuals == "rooftops" else 0.40
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			if c.a > 0.0:
+				var grade := c.lerp(tint, amount * (0.22 + c.get_luminance() * 0.9))
+				img.set_pixel(x, y, Color(grade.r, grade.g, grade.b, c.a))
+
+
+static func _surface_highlight(img: Image, v: int, accent: String) -> void:
+	var tint := Color(accent)
+	for i in range(1, 15):
+		var c := img.get_pixel(i, 1)
+		if c.a > 0.0:
+			var weight := 0.43 if (i + v * 3) % 11 < 5 else 0.16
+			img.set_pixel(i, 1, c.lerp(tint, weight))
+
+
 # flags: 1 = open on the left, 2 = open on the right, 4 = open below
-static func cell(T: Dictionary, th: String, kind: String, v: int, depth: int, flags: int) -> Image:
-	var key := "c|%s|%s|%d|%d|%d" % [th, kind, v, depth, flags]
+static func cell(T: Dictionary, th: String, kind: String, v: int, depth: int, flags: int, visual_theme := "") -> Image:
+	var visuals := th if visual_theme.is_empty() else visual_theme
+	var key := "c|%s|%s|%d|%d|%d|%s" % [th, kind, v, depth, flags, visuals]
 	if _cache.has(key):
 		return _cache[key]
 	var img: Image = _variant(T, th, kind, v).duplicate()
+	if visuals != th:
+		_material(img, visuals)
+	if depth == 0 and kind in ["top", "brick"]:
+		_surface_highlight(img, v, Art.scene_accent(visuals))
 	var shade := Color(SHADE.get(th, "#1c1424"))
 	var t: float = DEPTH[clampi(depth, 0, 3)]
 	if t > 0.0:
@@ -258,11 +285,16 @@ static func decos(th: String) -> Array:
 
 # ------------------------------------------------------------------ platforms
 # l / r: this cell ends the platform on that side (gets an outlined, rounded cap)
-static func plat(T: Dictionary, th: String, l: bool, r: bool) -> Image:
-	var key := "p|%s|%s|%s" % [th, l, r]
+static func plat(T: Dictionary, th: String, l: bool, r: bool, visual_theme := "") -> Image:
+	var visuals := th if visual_theme.is_empty() else visual_theme
+	var key := "p|%s|%s|%s|%s" % [th, l, r, visuals]
 	if _cache.has(key):
 		return _cache[key]
 	var img: Image = T[th + "_plat"].duplicate()
+	if visuals != th:
+		_material(img, visuals)
+	if img.get_height() > 1:
+		_surface_highlight(img, 1, Art.scene_accent(visuals))
 	var w := img.get_width()
 	var h := img.get_height()
 	if l:
@@ -366,6 +398,7 @@ static func opaque(img: Image) -> bool:
 # Returns {"cells": [[img, x, y], ...] per column, "over": [...] per column}
 static func build_level(lvl: Dictionary, T: Dictionary, S: Dictionary) -> Dictionary:
 	var th: String = lvl["theme"]
+	var visuals := Art.scene_theme(lvl)
 	var w: int = lvl["width"]
 	var h: int = lvl["height"]
 	var cells := []
@@ -393,7 +426,7 @@ static func build_level(lvl: Dictionary, T: Dictionary, S: Dictionary) -> Dictio
 				if not solid(_at(lvl, tx, ty + 1)):
 					flags |= 4
 				var v := Art.spatial_hash(tx, ty, 1) % 3
-				var ci := cell(T, th, kind, v, mini(depth, 3) if kind != "top" else 0, flags)
+				var ci := cell(T, th, kind, v, mini(depth, 3) if kind != "top" else 0, flags, visuals)
 				col.append([ci, x, y, opaque(ci)])
 				if depth == 0:
 					ov.append([lip(th, flags & 3, Art.spatial_hash(tx, ty, 2) % 3), x - 2, y - 4])
@@ -409,7 +442,7 @@ static func build_level(lvl: Dictionary, T: Dictionary, S: Dictionary) -> Dictio
 							l = false
 						if tx == w - 1:
 							rr = false
-						col.append([plat(T, th, l, rr), x, y - 4, false])
+						col.append([plat(T, th, l, rr, visuals), x, y - 4, false])
 					"S":
 						var hazard := "lava" if th == "volcano" else ("lab_arc" if th == "lab" else "spike")
 						col.append([S[hazard], x, y, false])

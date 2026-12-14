@@ -220,6 +220,8 @@ static func _theme_set(theme: String) -> Dictionary:
 		match theme:
 			"forest": set = _forest()
 			"city": set = _city()
+			"rooftops": set = _rooftops()
+			"sewer": set = _sewer()
 			"lab": set = LabArt.back(LW)
 			"factory": set = _factory()
 			"mountain": set = _mountain()
@@ -420,6 +422,95 @@ static func _city() -> Dictionary:
 		],
 		"near": {"img": near, "f": 0.7, "y": H - 80},
 	}
+
+static func _rooftops() -> Dictionary:
+	# Golden hour above the roofs, instead of repeating the street at night.
+	var far := _layer(154)
+	var far_pal := {"body": C("#49355f"), "lit": C("#634376"), "shade": C("#37294f"), "roof": C("#7a5484")}
+	var x := 0.0
+	var i := 0
+	while x < LW:
+		var w := 22.0 + _hash(i, 201) % 30
+		var top := 26.0 + _hash(i, 202) % 72
+		_building(far, x, w, top, 154, far_pal, [C("#c99096"), C("#f0ba99"), C("#78567e"), C("#593b68")], 180, 450 + i)
+		x += w + 4
+		i += 1
+	_rect(far, 0, 129, LW, 25, C("#49355f"))
+	var mid := _layer(94)
+	var mid_pal := {"body": C("#3b2b4d"), "lit": C("#594062"), "shade": C("#30233e"), "roof": C("#79516e")}
+	for k in range(0, LW, 96):
+		var y := 24.0 + _hash(k, 207) % 25
+		_building(mid, k + 7, 72, y, 94, mid_pal, [C("#f0b279"), C("#ffc999"), C("#6e4c70"), C("#4e3457")], 260, k)
+		_rect(mid, k + 4, y - 2, 78, 2, C("#b47d8a"))
+		_rect(mid, k + 51, y - 23, 1, 21, C("#5a4260"))
+		_rect(mid, k + 44, y - 20, 16, 1, C("#896476"))
+		_rect(mid, k + 55, y - 29, 1, 8, C("#9d7485"))
+	_rect(mid, 0, 78, LW, 16, C("#30233e"))
+	var near := _layer(40)
+	_rect(near, 0, 22, LW, 18, C("#211b34"))
+	_rect(near, 0, 22, LW, 1, C("#674658"))
+	for k in range(0, LW, 32):
+		_rect(near, k, 12, 2, 16, C("#2b213d"))
+		_rect(near, k, 12, 32, 1, C("#4b354d"))
+	return {
+		"sky_body": ["sun", 285, 71],
+		"layers": [
+			{"img": _clouds([C("#73558a"), C("#aa698d"), C("#e5a391")], 5, 0.83, 212), "f": 0.035, "y": 18, "drift": 1.8},
+			{"img": far, "f": 0.13, "y": 70},
+			{"haze": _haze("#f3ab8a", 48, 0.45), "y": 124},
+			{"img": mid, "f": 0.32, "y": 130},
+		],
+		"near": {"img": near, "f": 0.69, "y": H - 40},
+	}
+
+
+static func _sewer() -> Dictionary:
+	# Damp brick vaults, waterline reflections and service grates.
+	var far := _layer(168)
+	_rect(far, 0, 0, LW, 168, C("#203343"))
+	for row in range(0, 130, 9):
+		var offset := int(row / 9) % 2 * 13
+		for x in range(-26, LW, 26):
+			var col := "#263c48" if _hash(x + row, 220) < 390 else "#213643"
+			_rect(far, x + offset, row + 1, 25, 8, C(col))
+			_rect(far, x + offset + 1, row + 1, 23, 1, C("#304952"))
+	for k in range(0, LW, 128):
+		var x := k + 64
+		# Nested half-vaults: crown, brick face, recessed passage.
+		for y in range(8, 143):
+			var dy := minf(0.0, (y - 66.0) / 58.0)
+			var half := sqrt(maxf(0.0, 1.0 - dy * dy))
+			_rect(far, x - half * 52.0, y, half * 104.0, 1, C("#3b555a"))
+			_rect(far, x - half * 46.0, y, half * 92.0, 1, C("#263c47"))
+			_rect(far, x - half * 41.0, y, half * 82.0, 1, C("#142433"))
+		_rect(far, x - 30, 74, 60, 1, C("#344d56"))
+		for bar in range(-28, 29, 7):
+			_rect(far, x + bar, 74, 1, 55, C("#223842"))
+		_rect(far, x - 35, 124, 70, 2, C("#314b50"))
+		_rect(far, x - 3, 51, 7, 5, C("#203742"))
+		put_center(far, glow(12, "#6db8aa", 0.32), x, 54)
+		_rect(far, x - 2, 53, 4, 2, C("#7eb8ad"))
+	_rect(far, 0, 132, LW, 36, C("#162a37"))
+	for i in 120:
+		var yy := 136 + _hash(i, 221) % 29
+		var xx := _hash(i, 222) * LW / 1000
+		_rect(far, xx, yy, 4 + _hash(i, 223) % 14, 1, C("#2d5359" if i % 6 == 0 else "#223e49"))
+	var near := _layer(71)
+	_rect(near, 0, 47, LW, 11, C("#29454b"))
+	_rect(near, 0, 48, LW, 2, C("#476766"))
+	_rect(near, 0, 54, LW, 4, C("#192e37"))
+	for x in range(12, LW, 128):
+		_rect(near, x, 10, 9, 39, C("#213741"))
+		_rect(near, x + 2, 12, 2, 34, C("#406060"))
+		_rect(near, x - 2, 39, 13, 4, C("#365459"))
+		_rect(near, x - 1, 39, 9, 1, C("#65847b"))
+		_rect(near, x + 1, 46, 3, 12, C("#172936"))
+	return {
+		"sky_body": [],
+		"layers": [{"img": far, "f": 0.20, "y": 56, "tall_anchor": 0.62}],
+		"near": {"img": near, "f": 0.61, "y": H - 71},
+	}
+
 
 static func _factory() -> Dictionary:
 	var far := _layer(160)
@@ -728,7 +819,7 @@ static func _draw_layer(dst: Image, L: Dictionary, off: float, offset_y: int) ->
 static func _sky_body(img: Image, b: Array, cam_x: float, t: float) -> void:
 	if b.is_empty():
 		return
-	var x: float = b[1] - cam_x * 0.02
+	var x: float = float(b[1]) * minf(1.0, float(img.get_width()) / W) - cam_x * 0.02
 	var y: float = b[2]
 	match b[0]:
 		"sun":
@@ -805,7 +896,7 @@ static func draw_back(img: Image, theme: String, cam_x: float, t: float) -> void
 	for L in set["layers"]:
 		var off: float = cam_x * L["f"] + t * L.get("drift", 0.0)
 		# Keep clouds high in the sky and anchor the scenery to the ground.
-		var offset_y := extra_height / 4 if L.has("drift") else extra_height
+		var offset_y := extra_height / 4 if L.has("drift") else roundi(extra_height * float(L.get("tall_anchor", 1.0)))
 		_draw_layer(img, L, off, offset_y)
 		_lights(img, L, off, t, offset_y)
 

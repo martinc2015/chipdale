@@ -87,6 +87,35 @@ static func build_tiles() -> Dictionary:
 	Scenery.build_tiles(T)
 	return T
 
+const SCENE_ACCENTS := {
+	"forest": "#9fc27b", "city": "#c49cda", "rooftops": "#ecaa79",
+	"factory": "#d8af79", "sewer": "#80bdb0", "mountain": "#aad3e8",
+	"volcano": "#f39b67", "clocktower": "#d6b270", "lab": "#91d2d5",
+	"fortress": "#ce8aaf",
+}
+
+
+static func scene_theme(lvl: Dictionary) -> String:
+	var id: String = lvl.get("id", "")
+	return id if id in ["rooftops", "sewer"] else lvl["theme"]
+
+
+static func scene_accent(theme: String) -> String:
+	return SCENE_ACCENTS.get(theme, "#c0b6d2")
+
+
+# Bake a restrained edge light into the existing silhouettes. No runtime
+# tint pass, extra blits or altered sprite dimensions.
+static func rim_palette(pal: Dictionary, outline: String) -> Dictionary:
+	var out := {}
+	for k in pal:
+		var col := C(pal[k])
+		var lum := col.get_luminance()
+		out[k] = col.lerp(Color("#ffeac4"), 0.24) if lum > 0.09 and lum < 0.64 else col
+	out["o"] = C(outline)
+	return out
+
+
 # ------------------------------------------------------------------ backgrounds
 static func draw_parallax(img: Image, theme: String, cam_x: float, t: float) -> void:
 	Backdrop.draw_back(img, theme, cam_x, t)
@@ -103,9 +132,9 @@ static func route_sign(img: Image, x: int, y: int) -> void:
 # Two original field mice drawn from parts (head, ears, body, scarf, tail, feet, arms),
 # so every animation frame stays consistent. Facing right; flipped for left.
 const HERO_PALS := {
-	"hero": {"o": "#1c1424", "f": "#a8a8c0", "F": "#70708c", "b": "#f0e8e0", "i": "#f4a0b8", "s": "#f88c30", "S": "#b85418",
+	"hero": {"o": "#1c1424", "f": "#b9b7cf", "F": "#70708c", "b": "#f5ece3", "i": "#f4a0b8", "s": "#f88c30", "S": "#b85418",
 		"k": "#101018", "w": "#ffffff", "n": "#e8607a", "h": "#7a3c24", "t": "#d890a4", "c": "#f8c8c8"},
-	"hero2": {"o": "#1c1424", "f": "#e0b878", "F": "#ac8448", "b": "#fff4e0", "i": "#f4a0b8", "s": "#30c8b8", "S": "#168c80",
+	"hero2": {"o": "#1c1424", "f": "#e7bb83", "F": "#ac8448", "b": "#fff3db", "i": "#f4a0b8", "s": "#59dbc1", "S": "#218982",
 		"k": "#101018", "w": "#ffffff", "n": "#e8607a", "h": "#5c3c90", "t": "#e8a8a0", "c": "#f8c8c0"},
 }
 
@@ -209,6 +238,10 @@ static func _mouse(pal: Dictionary, legs: Array, bob: int, crouch: bool, arms: S
 		_:
 			_rect(g, 7, 13 + dy, 2, 4, "S")
 	_outline(g)
+	# Light across the ear and muzzle, inside the original silhouette.
+	for q: Vector2i in [Vector2i(13, 2 + dy), Vector2i(14, 1 + dy), Vector2i(18, 7 + dy)]:
+		if g.get(q) == "f":
+			g[q] = "b"
 	# details without outline: eye, nose, cheek, mouth
 	if eyes == "x":
 		for p in [Vector2i(15, 5), Vector2i(17, 5), Vector2i(16, 6), Vector2i(15, 7), Vector2i(17, 7)]:

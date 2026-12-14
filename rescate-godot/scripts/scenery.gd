@@ -38,15 +38,23 @@ static func slab(img: Image, x: float, y: float, w: float, h: float, base: Strin
 static func _make_sky(theme: String, height := H) -> Image:
 	var cols: Array
 	match theme:
-		"forest": cols = ["#2860c8", "#3c84e8", "#5ca4f8", "#84c4ff", "#b4e0ff", "#dcf4f0"]
-		"city": cols = ["#141a3c", "#24305c", "#3c4a80", "#6a6ea0", "#b08aa8", "#f0b090"]
-		"lab": cols = ["#171426", "#201931", "#2a2040", "#34294c", "#3a375a", "#28515b"]
-		"factory": cols = ["#2a2c34", "#3c404a", "#545a64", "#6e727a", "#8c8a84", "#b0a080"]
-		"mountain": cols = ["#3460c0", "#5084d8", "#78a8ec", "#a4ccf8", "#d0e8ff", "#f4fbff"]
-		"clocktower": cols = ["#111b2d", "#1a2b3d", "#253f4b", "#345554", "#506a58", "#74634a"]
-		"volcano": cols = ["#190d24", "#32132b", "#622034", "#a33232", "#d85c30", "#f5a34b"]
-		_: cols = ["#120818", "#22102c", "#3a1840", "#5a2448", "#84304a", "#b04838"]
+		"forest": cols = ["#244f9e", "#3675ba", "#519dce", "#7ec3dc", "#b1e1e6", "#dcf4f0"]
+		"city": cols = ["#121937", "#243058", "#3a4578", "#646797", "#9b81a5", "#d0a5ae"]
+		"rooftops": cols = ["#24254d", "#4b3c70", "#815681", "#bc7487", "#e49a90", "#f4ba94"]
+		"sewer": cols = ["#122332", "#182d3b", "#243d48", "#315057", "#3e5d5e"]
+		"lab": cols = ["#12172a", "#1d1c37", "#292345", "#343052", "#3c425f", "#2d5b65"]
+		"factory": cols = ["#252c3b", "#394657", "#556070", "#79737a", "#9e887d", "#c2a180"]
+		"mountain": cols = ["#2c52a0", "#476eba", "#6c96d7", "#a1c7f2", "#d2e9fb", "#f4fbff"]
+		"clocktower": cols = ["#141d2d", "#1b2f42", "#29454c", "#3d5651", "#586855", "#7d6748"]
+		"volcano": cols = ["#1d1028", "#3b1a35", "#69273e", "#a43c3b", "#de653d", "#ffaf61"]
+		_: cols = ["#170c25", "#27143a", "#48224f", "#673252", "#87405c", "#b7604a"]
 	var img := Art.dithered_gradient(Vector2i(W, height), cols)
+	if theme == "sewer":
+		# Subtle overhead masonry continues behind the vaults in tall phone views.
+		for y in range(0, height, 13):
+			R(img, 0, y, W, 1, "#1b303b")
+			for x in range((y / 13) % 2 * 19, W, 38):
+				R(img, x, y + 1, 1, 12, "#1d343e")
 	# stars for night skies
 	if theme == "city" or theme == "fortress":
 		for k in 70:
@@ -246,6 +254,8 @@ static func prop_slots(off: float) -> Array:
 	return out
 
 static func props(img: Image, theme: String, off: float, t: float) -> void:
+	if theme in ["rooftops", "sewer"]:
+		return # These backgrounds already include their own foreground silhouette.
 	var bottom_offset := img.get_height() - H
 	var base := img.get_height() - 16.0
 	for slot in prop_slots(off):
@@ -436,14 +446,23 @@ static func _fortress_prop(img: Image, v: int, x: float, base: float, t: float) 
 	if _pass == 2 and v != 1:
 		return
 	if v == 0:
-		# stack of old books
-		var cols := [["#2858b8", "#5888e8", "#183878"], ["#b83a30", "#e86858", "#7a1a14"], ["#3a8a48", "#6ac078", "#1a5a28"], ["#8a58b8", "#b888e8", "#5a3888"]]
+		# The Baron's banner and stonework read as castle scenery, not a bookshelf.
+		slab(img, x + 9, base - 103, 142, 103, "#33283f", "#53435e", "#221d31")
+		for y in range(12, 101, 12):
+			R(img, x + 10, base - y, 139, 1, "#211a30")
+			for k in range(14, 137, 25):
+				R(img, x + k + (6 if y % 24 else 0), base - y, 1, 10, "#302538")
 		for k in 4:
-			var c: Array = cols[k]
-			var w := 150.0 - k * 14
-			slab(img, x + 10 + k * 5, base - (k + 1) * 26, w, 24, c[0], c[1], c[2])
-			R(img, x + 24 + k * 5, base - (k + 1) * 26 + 9, 40, 4, "#f8d040")
-			R(img, x + 10 + k * 5 + w - 10, base - (k + 1) * 26 + 3, 6, 18, "#f0e0c0")
+			slab(img, x + 8 + k * 37, base - 122, 24, 24, "#45354e", "#675270", "#291f35")
+		R(img, x + 40, base - 109, 76, 4, "#927255")
+		R(img, x + 39, base - 110, 78, 1, "#c29666")
+		for y in range(8, 85):
+			var inset := maxi(0, y - 69)
+			R(img, x + 47 + inset, base - 110 + y, 60 - inset * 2, 1, "#784051")
+			R(img, x + 48 + inset, base - 110 + y, 2, 1, "#ba7e69")
+			R(img, x + 104 - inset, base - 110 + y, 2, 1, "#ac705e")
+		ball(img, x + 77, base - 64, 10, 11, "#ad735d", "#d8a178", "#713f55")
+		R(img, x + 67, base - 72, 20, 4, "#c29068")
 	elif v == 1:
 		# candle with flame and wax drips (the flame is drawn live)
 		if _pass != 2:
