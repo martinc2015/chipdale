@@ -67,16 +67,23 @@ func check_score_popups() -> void:
 	var ink := Color("#ffd966")
 	for value in ["+50", "+100", "+300"]:
 		var desktop := PixelFont.score_image(value, ink, 1)
-		var phone := PixelFont.score_image(value, ink, 2)
-		check("arcade digits render twice as tall on touch (%s)" % value,
-			desktop.get_height() == 11 and phone.get_height() == 18
-			and phone.get_width() - 4 == (desktop.get_width() - 4) * 2)
+		var phone := PixelFont.score_image(value, ink, 1.5)
+		check("arcade digits on touch are between original and previous sizes (%s)" % value,
+			desktop.get_height() == 11 and phone.get_height() == 15
+			and phone.get_width() - 4 == roundi((desktop.get_width() - 4) * 1.5))
 		check("score sprite has a dark border and solid fill (%s)" % value,
-			phone.get_pixel(5, 5) == Color("#1c1227") and phone.get_pixel(6, 7) == ink)
-		check("score sprite is reused (%s)" % value, PixelFont.score_image(value, ink, 2) == phone)
-	var zero := PixelFont.score_image("+100", ink, 2)
+			phone.get_pixel(4, 4) == Color("#1c1227") and phone.get_pixel(5, 6) == ink)
+		check("score sprite is reused (%s)" % value, PixelFont.score_image(value, ink, 1.5) == phone)
+	var zero := PixelFont.score_image("+100", ink, 1.5)
 	check("score zero stays open without a diagonal",
-		zero.get_pixel(30, 9).a == 0.0)
+		zero.get_pixel(24, 7).a == 0.0)
+	var pause_label: String = m.PAUSE_ITEMS[1]
+	for frame in [224, 272, 384, 500]:
+		var width: int = mini(256, frame - 16) - 16
+		var fit: float = m.phone_text_scale(pause_label, width, 2.0)
+		check("full pause option fits inside the mobile panel at width %d" % frame,
+			roundi((PixelFont.width(pause_label) + 1) * fit) <= width and fit >= 1.25)
+	check("short phone options keep the large font", m.phone_text_scale("JUGAR", 192, 2.0) == 2.0)
 	var effect := FX.knockout(0)
 	check("knockout uses cached frames and expands into sparse pixels",
 		effect == FX.knockout(0) and effect.get_pixel(16, 16).a > 0.0

@@ -2354,7 +2354,7 @@ func controls_rows() -> Array:
 			["A", "SALTAR"],
 			["B", "AGARRAR O TIRAR CAJAS"],
 			["ABAJO", "AGACHARSE O CUBRIRSE"],
-			["ABAJO", "BAJAR DE LA PLATAFORMA"],
+			["ABAJO", "BAJAR DE PLATAFORMA"],
 			["ARRIBA + B", "TIRAR HACIA ARRIBA"],
 			["ARRIBA O A", "ENTRAR POR LA PUERTA"],
 			["II", "PAUSA"],
@@ -2508,7 +2508,7 @@ func draw_story(over_level: bool) -> void:
 	if story_chars >= p["text"].length() and int(story_t * 3) % 2 == 0:
 		var arrow_y := by + box_height - 10
 		Art.R(fb, frame_width - 20, arrow_y, 6, 2, "#f8c860"); Art.R(fb, frame_width - 19, arrow_y + 2, 4, 1, "#f8c860"); Art.R(fb, frame_width - 18, arrow_y + 3, 2, 1, "#f8c860")
-	text("II saltar" if web_touch_enabled else "ESC saltar", frame_width - 8, 6, "#8a8aa0", 1, 2)
+	text("II saltar" if web_touch_enabled else "ESC saltar", frame_width - 8, 6, "#eeeafe" if web_touch_enabled else "#8a8aa0", 1, 2)
 
 # ------------------------------------------------------------------ save
 func read_save_file(path: String) -> Dictionary:
@@ -2605,7 +2605,7 @@ func draw_float_text(t: Dictionary) -> void:
 		return
 	if x < -6.0 or x > frame_width + 6.0 or y < -6.0 or y >= frame_height:
 		return
-	var scale := 2 if (web_touch_enabled or phone_view_active) else 1
+	var scale := 1.5 if (web_touch_enabled or phone_view_active) else 1.0
 	var img := PixelFont.score_image(t["text"], Art.C(t["col"]), scale)
 	var pos := Vector2i(clampi(roundi(x - img.get_width() * 0.5), 1, maxi(1, frame_width - img.get_width() - 1)),
 		maxi(0, roundi(y - (scale - 1) * 5 - 1)))
@@ -3326,10 +3326,20 @@ func draw_phone_options(items: Array, center: float, top: float, width: int, ste
 		var col := "#ffe090" if i == menu_sel else "#ffffff"
 		if i == menu_sel:
 			draw_menu_selection(center, y - (3 if step == 22 else 2), width - 10, step - 2)
-		if step < 22:
-			draw_menu_text(label, center, y, col, 1.5)
-		else:
-			text(label, center, y, col, 2, 1)
+		var preferred := 1.5 if step < 22 else 2.0
+		fitted_phone_text(label, center, y, col, width - 16, preferred)
+
+# Only use quarter-step sizes so the nearest-neighbor glyphs stay crisp and
+# reusable. Allow long labels to use the whole row without crossing its rim.
+func phone_text_scale(label: String, width: int, preferred: float) -> float:
+	return maxf(0.75, minf(preferred, floorf(float(width) / (PixelFont.width(label) + 1) * 4.0) / 4.0))
+
+func fitted_phone_text(label: String, center: float, y: float, col: String, width: int, preferred: float) -> void:
+	var scale := phone_text_scale(label, width, preferred)
+	if scale == 2.0:
+		text(label, center, y, col, 2, 1)
+	else:
+		draw_menu_text(label, center, y + 1, col, scale)
 
 func draw_phone_main_menu() -> void:
 	var wide := frame_width >= 440 and frame_height < 226
@@ -3372,21 +3382,31 @@ func draw_phone_main_menu() -> void:
 
 func draw_controls() -> void:
 	var rows := controls_rows()
-	var box_width := mini(frame_width - 20, 360)
+	var box_width := mini(frame_width - (12 if web_touch_enabled else 20), 360)
 	var box_height := 64 + rows.size() * 13
 	var center := frame_width / 2.0
 	var left_edge := center - box_width / 2.0
 	var top := (frame_height - box_height) / 2.0
-	var column_two := left_edge + (74 if web_touch_enabled else 157)
+	var column_two := left_edge + (76 if web_touch_enabled else 157)
 	draw_panel(left_edge, top, box_width, box_height)
 	text("CONTROLES", center, top + 7, "#f8d858", 2, 1)
-	text("MANDOS TÁCTILES" if web_touch_enabled else "TECLADO WEB", center, top + 24, "#d8d8ee", 1, 1)
+	if web_touch_enabled:
+		fitted_phone_text("MANDOS TÁCTILES", center, top + 24, "#f7f0ff", box_width - 16, 1.25)
+	else:
+		text("TECLADO WEB", center, top + 24, "#d8d8ee", 1, 1)
 	for index in rows.size():
 		var y := top + 39 + index * 13
 		if index % 2 == 0:
 			Art.R(fb, left_edge + 5, y - 2, box_width - 10, 12, "#363650")
-		text(rows[index][0], left_edge + 9, y, "#ffe090" if web_touch_enabled else "#f8f8f8")
-		text(rows[index][1], column_two, y, "#f8f8f8" if web_touch_enabled else "#ffe090")
+		if web_touch_enabled:
+			var key: String = rows[index][0]
+			var action: String = rows[index][1]
+			var action_scale := phone_text_scale(action, box_width - 85, 1.25)
+			draw_menu_text(key, left_edge + 9 + (PixelFont.width(key) + 1) * 0.5, y, "#ffe49e", 1.0)
+			draw_menu_text(action, column_two + (PixelFont.width(action) + 1) * action_scale * 0.5, y, "#ffffff", action_scale)
+		else:
+			text(rows[index][0], left_edge + 9, y, "#f8f8f8")
+			text(rows[index][1], column_two, y, "#ffe090")
 	controls_back_hit = Rect2(center - 38, top + box_height - 19, 76, 15)
 	Art.R(fb, controls_back_hit.position.x, controls_back_hit.position.y, controls_back_hit.size.x, controls_back_hit.size.y, "#48326a")
 	text("VOLVER", center, controls_back_hit.position.y + 4, "#ffe090", 1, 1)
@@ -3417,8 +3437,10 @@ func draw_level_select() -> void:
 			text(label, center, cy + 28, color, 1, 1)
 	var hint := "Cruceta elegir · A jugar · B volver" if web_touch_enabled else "Flechas elegir · Z jugar · X volver"
 	if phone_view_active:
-		text(level_select_label(menu_sel), frame_width / 2.0, top + 154, "#ffe090", 2, 1)
-	text(hint, frame_width / 2.0, top + (173 if phone_view_active else 170), "#d8d8e8", 1, 1)
+		fitted_phone_text(level_select_label(menu_sel), frame_width / 2.0, top + 154, "#ffe49e", panel_width - 12, 2.0)
+		fitted_phone_text("CRUCETA · A JUGAR · B VOLVER", frame_width / 2.0, top + 172, "#ffffff", panel_width - 12, 1.25)
+	else:
+		text(hint, frame_width / 2.0, top + 170, "#d8d8e8", 1, 1)
 
 func level_select_label(index: int) -> String:
 	var def: Dictionary = GameData.LEVELS[index]
@@ -3497,7 +3519,10 @@ func draw_panel_menu(title: String, items: Array, lines: Array) -> void:
 	draw_panel((frame_width - width) / 2, y, width, h)
 	text(title, frame_width / 2.0, y + 8, "#f8d858", 2, 1)
 	for i in lines.size():
-		text(lines[i], frame_width / 2.0, y + 28 + i * 10, "#f8f8f8", 1, 1)
+		if phone_view_active:
+			fitted_phone_text(lines[i], frame_width / 2.0, y + 27 + i * 10, "#ffffff", width - 16, 1.25)
+		else:
+			text(lines[i], frame_width / 2.0, y + 28 + i * 10, "#f8f8f8", 1, 1)
 	var options_y := y + 30 + lines.size() * 10
 	if phone_view_active:
 		draw_phone_options(items, frame_width / 2.0, options_y, width)

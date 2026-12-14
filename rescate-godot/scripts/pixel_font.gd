@@ -149,28 +149,31 @@ static func _draw_raw(img: Image, t: String, x: int, y: int, col: Color, scale: 
 const SCORE_ZERO := [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."]
 static var _score_cache := {}
 
-static func score_image(value: String, ink: Color, scale: int) -> Image:
-	var key := "%s|%s|%d" % [value, ink.to_html(), scale]
+static func score_image(value: String, ink: Color, scale: float) -> Image:
+	var key := [value, ink.to_html(), scale]
 	if _score_cache.has(key):
 		return _score_cache[key]
 	var pad := 2
-	var img := Image.create_empty(width(value, scale) + pad * 2, 7 * scale + pad * 2, false, Image.FORMAT_RGBA8)
-	var pixels: Array[Vector2i] = []
+	var img := Image.create_empty(roundi(width(value) * scale) + pad * 2, roundi(7 * scale) + pad * 2, false, Image.FORMAT_RGBA8)
+	var pixels: Array[Rect2i] = []
 	for i in value.length():
 		var ch := value[i]
 		var glyph: Array = SCORE_ZERO if ch == "0" else GLYPHS.get(ch, [])
 		for row in glyph.size():
 			for col in 5:
 				if glyph[row][col] == "#":
-					pixels.append(Vector2i(pad + (6 * i + col) * scale, pad + row * scale))
+					var x := 6 * i + col
+					var start := Vector2i(roundi(x * scale), roundi(row * scale))
+					var end := Vector2i(roundi((x + 1) * scale), roundi((row + 1) * scale))
+					pixels.append(Rect2i(start + Vector2i(pad, pad), end - start))
 	var outline := Color("#1c1227")
-	for pos in pixels:
-		img.fill_rect(Rect2i(pos - Vector2i(1, 1), Vector2i(scale + 2, scale + 2)), outline)
+	for pixel in pixels:
+		img.fill_rect(pixel.grow(1), outline)
 	var highlight := ink.lerp(Color.WHITE, 0.62)
-	for pos in pixels:
-		img.fill_rect(Rect2i(pos, Vector2i(scale, scale)), ink)
-		if pos.y <= pad + scale:
-			img.fill_rect(Rect2i(pos, Vector2i(scale, 1)), highlight)
+	for pixel in pixels:
+		img.fill_rect(pixel, ink)
+		if pixel.position.y <= pad + roundi(scale):
+			img.fill_rect(Rect2i(pixel.position, Vector2i(pixel.size.x, 1)), highlight)
 	# Score values and colors are normally a tiny fixed set. Cap the cache for
 	# future game modes that may award arbitrary combo scores.
 	if _score_cache.size() >= 64:
