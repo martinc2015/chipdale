@@ -32,6 +32,18 @@ class VersionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stamp_html(*args, "", "../index.js")
 
+    def test_boot_preloads_the_two_fingerprinted_downloads_in_the_head(self):
+        html = '<head><meta charset="utf-8"></head><script src="index.js"></script>'
+        pack = "index-1212121212121212.pck"
+        engine = "engine-1234567890abcdef.bin"
+        out = stamp_html(html, "1.047", "2026-12-14T16:00:00-03:00",
+                         compact_engine=engine, game_pack=pack)
+        for name in (engine, pack):
+            hint = f'<link rel="preload" as="fetch" href="{name}" crossorigin="anonymous">'
+            self.assertIn(hint, out)
+            self.assertLess(out.index(hint), out.index("</head>"))
+        self.assertNotIn('href="index.wasm"', out)
+
     def test_author_is_only_a_github_login(self):
         html = '<script src="index.js"></script>'
         for invalid in ('martin@example.com', '</script>', 'a' * 40):

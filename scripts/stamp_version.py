@@ -82,7 +82,8 @@ def author_login() -> str:
 
 
 def stamp_html(html: str, version: str, built_at: str, author: str = "",
-               compact_engine: str = "", loader: str = "index.js") -> str:
+               compact_engine: str = "", loader: str = "index.js",
+               game_pack: str = "") -> str:
     if html.count(ENGINE_SCRIPT) != 1:
         raise ValueError("No se encontró una única carga de index.js")
 
@@ -90,6 +91,19 @@ def stamp_html(html: str, version: str, built_at: str, author: str = "",
         raise ValueError("Nombre del motor compacto no válido")
     if loader != "index.js" and not re.fullmatch(r"index-loader-[a-f0-9]{16}\.js", loader):
         raise ValueError("Nombre del cargador no válido")
+    if game_pack and not re.fullmatch(r"index-[a-f0-9]{16}\.pck", game_pack):
+        raise ValueError("Nombre de paquete no válido")
+    if compact_engine and game_pack:
+        # fetch() in the loader uses same-origin credentials. Matching the
+        # preload request lets Chromium reuse it rather than download twice.
+        charset = '<meta charset="utf-8">'
+        if html.count(charset) != 1:
+            raise ValueError("No se encontró la cabecera de carga")
+        hints = "".join(
+            f'\n\t\t<link rel="preload" as="fetch" href="{name}" crossorigin="anonymous">'
+            for name in (compact_engine, game_pack)
+        )
+        html = html.replace(charset, charset + hints, 1)
     published = datetime.fromisoformat(built_at).astimezone(
         ZoneInfo("America/Argentina/Cordoba")
     ).strftime("%d/%m/%Y - %H:%M hs")
@@ -193,7 +207,7 @@ def main() -> None:
     )
     compact_engine, loader = build_fast_engine(output)
     html_path.write_text(
-        stamp_html(html, version, built_at, author_login(), compact_engine, loader),
+        stamp_html(html, version, built_at, author_login(), compact_engine, loader, game_pack),
         encoding="utf-8",
     )
     print(f"Chip 'n Dale {version} — {built_at}")
