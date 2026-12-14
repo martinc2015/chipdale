@@ -1507,7 +1507,7 @@ func update_crates(g: Game, dt: float) -> void:
 			c.vx *= -0.4; c.vy = -220; c.thrown = false
 			g.hit_stop = max(g.hit_stop, 0.08)
 
-func kill_enemy(g: Game, e: Enemy, by = null, bonus := 1) -> void:
+func kill_enemy(g: Game, e: Enemy, by = null, bonus := 1, allow_drop := true) -> void:
 	if not e.alive:
 		return
 	e.alive = false
@@ -1524,7 +1524,7 @@ func kill_enemy(g: Game, e: Enemy, by = null, bonus := 1) -> void:
 		"vx": 0.0, "vy": 0.0, "grav": 0.0, "life": 0.20, "shape": "knockout"})
 	float_text(g, e.x, e.y - 6, "+%d" % pts, "#ffd966")
 	synth.play("enemy_die")
-	if randf() < 0.25:
+	if allow_drop and randf() < 0.25:
 		g.items.append(Item.new(e.x + 2, e.y, "nut"))
 
 func update_enemies(g: Game, dt: float) -> void:
@@ -1607,7 +1607,9 @@ func update_enemies(g: Game, dt: float) -> void:
 				continue
 			if q.vy > 40 and pb.end.y - eb.position.y < 12 and not (e.type == "mole" and e.hidden):
 				q.combo = min(q.combo + 1, 5)
-				kill_enemy(g, e, q, q.combo)
+				# A stomp awards its own points once. A nut spawned here would be
+				# picked up at the same contact in update_items, before the bounce.
+				kill_enemy(g, e, q, q.combo, false)
 				var ctrl: Dictionary = CONTROLS_2P[q.idx] if g.players.size() > 1 else CONTROLS_1P
 				var hj := held(ctrl["jump"])
 				q.vy = -430.0 if hj else -260.0

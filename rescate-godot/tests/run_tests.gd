@@ -113,6 +113,55 @@ func check_score_popups() -> void:
 	m.state = "menu"
 
 
+func check_stomp_reward() -> void:
+	start(1)
+	var g = m.game
+	var p = g.players[0]
+	var EnemyClass = load("res://scripts/main.gd").Enemy
+	var ItemClass = load("res://scripts/main.gd").Item
+	g.items.clear()
+	g.enemies.clear()
+	var seed_with_drop := 0
+	for candidate in range(64):
+		seed(candidate)
+		if randf() < 0.25:
+			seed_with_drop = candidate
+			break
+	p.x = 48; p.y = 54; p.vy = 200
+	var enemy = EnemyClass.new(48, 64, "slime")
+	g.enemies.append(enemy)
+	seed(seed_with_drop)
+	m.update_enemies(g, 0.0)
+	m.update_items(g, 0.0) # Same ordering as a real playing frame; the stomp still overlaps the enemy.
+	check("a stomp that used to roll a drop awards and shows a single +100",
+		not enemy.alive and p.vy < 0 and p.score == 100 and p.nuts == 0
+		and g.items.is_empty() and g.texts.size() == 1 and g.texts[0]["text"] == "+100",
+		"score=%d, acorns=%d, popups=%s" % [p.score, p.nuts, str(g.texts.map(func(t): return t["text"]))])
+	var next = EnemyClass.new(48, 64, "slime")
+	g.enemies = [next]
+	p.vy = 200
+	seed(seed_with_drop)
+	m.update_enemies(g, 0.0)
+	m.update_items(g, 0.0)
+	check("the next stomp keeps the combo bonus as a single +200",
+		not next.alive and p.combo == 2 and p.score == 300 and g.texts.size() == 2
+		and g.texts[-1]["text"] == "+200" and p.nuts == 0)
+	# A non-stomp defeat still rolls the original drop, and a map pickup still pays separately.
+	var ranged = EnemyClass.new(160, 64, "beetle")
+	seed(seed_with_drop)
+	var items_before: int = g.items.size()
+	m.kill_enemy(g, ranged, p)
+	check("the standard non-stomp defeat can still drop an acorn",
+		p.score == 450 and g.items.size() == items_before + 1 and g.items[-1].type == "nut")
+	g.items.append(ItemClass.new(p.x, p.y, "nut"))
+	m.update_items(g, 0.0)
+	check("a separately collected map acorn still gives +50",
+		p.score == 500 and p.nuts == 1 and g.texts[-1]["text"] == "+50")
+	randomize()
+	m.game = null
+	m.state = "menu"
+
+
 func check_boss_life_reward() -> void:
 	for remaining in [5, 2]:
 		start(2)
@@ -1670,6 +1719,7 @@ func audit_fix_checks() -> void:
 			check("level %d boss defeat removes shots and unlocks the exit" % (level + 1), not b.alive and g.projectiles.is_empty() and g.exit != null and not g.exit["locked"] and (g.gate_tx < 0 or g.gate_open))
 
 	check_score_popups()
+	check_stomp_reward()
 	check_boss_life_reward()
 	boss_gem_crate_checks()
 	baron_transform_checks()
