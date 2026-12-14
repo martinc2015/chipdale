@@ -110,48 +110,126 @@ const Features = {
 
 const Preloader = /** @constructor */ function () { // eslint-disable-line no-unused-vars
 	function getTrackedResponse(response, load_status) {
-		function onloadprogress(reader, controller) {
-			return reader.read().then(function (result) {
-				if (load_status.done) {
-					return Promise.resolve();
-				}
-				if (result.value) {
-					controller.enqueue(result.value);
-					load_status.loaded += result.value.length;
-				}
-				if (!result.done) {
-					return onloadprogress(reader, controller);
-				}
-				load_status.done = true;
-				return Promise.resolve();
-			});
-		}
 		const reader = response.body.getReader();
 		return new Response(new ReadableStream({
-			start: function (controller) {
-				onloadprogress(reader, controller).then(function () {
-					controller.close();
+			async pull(controller) {
+				const result = await reader.read().catch(error => {
+					load_status.done = true;
+					throw error;
 				});
+				if (result.done) {
+					load_status.done = true;
+					controller.close();
+				} else {
+					load_status.loaded += result.value.length;
+					controller.enqueue(result.value);
+				}
+			},
+			cancel(reason) {
+				load_status.done = true;
+				return reader.cancel(reason);
 			},
 		}), { headers: response.headers });
 	}
 
-	function loadFetch(file, tracker, fileSize, raw) {
+	// Decode in bounded chunks and let compilation consume the stream as it
+	// arrives. Chromium builds without native Brotli use the pinned local decoder.
+	function decodeCompactEngine(body, module, expectedBytes) {
+		const reader = body.getReader();
+		const decoder = new module.DecompressStream();
+		const { ResultSuccess, NeedsMoreInput, NeedsMoreOutput } = module.BrotliStreamResultCode;
+		let code = NeedsMoreInput;
+		let chunk = new Uint8Array();
+		let offset = 0;
+		let decoded = 0;
+		let freed = false;
+		const release = () => {
+			if (!freed) decoder.free();
+			freed = true;
+		};
+		return new ReadableStream({
+			async pull(controller) {
+				try {
+					while (true) {
+						if (code === NeedsMoreInput) {
+							const next = await reader.read();
+							if (next.done) throw new Error('El motor compacto quedó incompleto.');
+							chunk = next.value;
+							offset = 0;
+						}
+						const result = decoder.decompress(chunk.subarray(offset), 131072);
+						const consumed = result.input_offset;
+						code = result.code;
+						const output = result.buf;
+						result.free();
+						offset += consumed;
+						decoded += output.length;
+						if (decoded > expectedBytes) throw new Error('Tamaño del motor inesperado.');
+						if (output.length) controller.enqueue(output);
+						if (code === ResultSuccess) {
+							if (decoded !== expectedBytes) throw new Error('El motor compacto quedó incompleto.');
+							release();
+							controller.close();
+							reader.cancel().catch(() => {});
+							return;
+						}
+						if (code !== NeedsMoreInput && code !== NeedsMoreOutput) {
+							throw new Error('No se pudo descomprimir el motor.');
+						}
+						if (output.length) return;
+						if (code === NeedsMoreOutput && !consumed) throw new Error('Motor compacto inválido.');
+					}
+				} catch (error) {
+					release();
+					reader.cancel().catch(() => {});
+					throw error;
+				}
+			},
+			cancel(reason) {
+				release();
+				return reader.cancel(reason);
+			},
+		});
+	}
+
+	async function fetchEngine(file, size) {
+		const compact = globalThis.chipdaleCompactEngine;
+		if (file === 'index.wasm' && compact && size) {
+			const request = new AbortController();
+			try {
+				let native;
+				try { native = new DecompressionStream('brotli'); } catch (_) {}
+				const decoder = native ? null : import('./vendor/chipdale-brotli-2.3.2/brotli_dec_wasm.js')
+					.then(async (module) => { await module.default(); return module; });
+				const [response, module] = await Promise.all([
+					fetch(compact, { priority: 'high', signal: request.signal }),
+					decoder,
+				]);
+				if (response.ok && response.body) {
+					const body = native ? response.body.pipeThrough(native)
+						: decodeCompactEngine(response.body, module, size);
+					return new Response(body, { headers: {
+						'content-type': 'application/wasm', 'x-chipdale-compact': '1',
+					} });
+				}
+			} catch (_) { /* Use the stock export if the compact path is unavailable. */ }
+			request.abort();
+		}
+		return fetch(file);
+	}
+
+	async function loadFetch(file, tracker, fileSize, raw) {
 		tracker[file] = {
 			total: fileSize || 0,
 			loaded: 0,
 			done: false,
 		};
-		return fetch(file).then(function (response) {
-			if (!response.ok) {
-				return Promise.reject(new Error(`Failed loading file '${file}'`));
-			}
-			const tr = getTrackedResponse(response, tracker[file]);
-			if (raw) {
-				return Promise.resolve(tr);
-			}
-			return tr.arrayBuffer();
-		});
+		const response = await (raw ? fetchEngine(file, fileSize) : fetch(file));
+		if (!response.ok) {
+			throw new Error(`Failed loading file '${file}'`);
+		}
+		const tracked = getTrackedResponse(response, tracker[file]);
+		return raw ? tracked : tracked.arrayBuffer();
 	}
 
 	function retry(func, attempts = 1) {
@@ -525,7 +603,7 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 	 * @param {string} loadPath
 	 * @param {Response} response
 	 */
-	Config.prototype.getModuleConfig = function (loadPath, response) {
+	Config.prototype.getModuleConfig = function (loadPath, response, onError) {
 		let r = response;
 		const gdext = this.gdextensionLibs;
 		return {
@@ -539,13 +617,20 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 				function done(result) {
 					onSuccess(result['instance'], result['module']);
 				}
-				if (typeof (WebAssembly.instantiateStreaming) !== 'undefined') {
-					WebAssembly.instantiateStreaming(Promise.resolve(r), imports).then(done);
-				} else {
-					r.arrayBuffer().then(function (buffer) {
-						WebAssembly.instantiate(buffer, imports).then(done);
-					});
-				}
+				const source = r;
+				const instantiate = (wasm) => typeof WebAssembly.instantiateStreaming === 'function'
+					? WebAssembly.instantiateStreaming(wasm, imports)
+					: wasm.arrayBuffer().then(buffer => WebAssembly.instantiate(buffer, imports));
+				const withMime = (wasm) => wasm.headers.get('content-type') === 'application/wasm'
+					? wasm
+					: new Response(wasm.body, { headers: { 'content-type': 'application/wasm' } });
+				instantiate(withMime(source)).catch(async (error) => {
+					if (source.headers.get('x-chipdale-compact') !== '1') throw error;
+					// A truncated/invalid compact stream must not leave the loading screen stuck.
+					const fallback = await fetch(`${loadPath}.wasm`);
+					if (!fallback.ok) throw new Error('No se pudo descargar el motor del juego.');
+					return instantiate(withMime(fallback));
+				}).then(done).catch(onError);
 				r = null;
 				return {};
 			},
@@ -715,19 +800,19 @@ const Engine = (function () {
 					// Make sure to test that when refactoring.
 					return new Promise(function (resolve, reject) {
 						promise.then(function (response) {
-							const cloned = new Response(response.clone().body, { 'headers': [['content-type', 'application/wasm']] });
-							Godot(me.config.getModuleConfig(loadPath, cloned)).then(function (module) {
-								const paths = me.config.persistentPaths;
-								module['initFS'](paths).then(function (err) {
-									me.rtenv = module;
-									if (me.config.unloadAfterInit) {
-										Engine.unload();
-									}
-									resolve();
-								});
+							// The game only starts one instance. Avoid holding a second
+							// full decoded copy of the engine on mobile.
+							const wasm = me.config.unloadAfterInit ? response : response.clone();
+							return Godot(me.config.getModuleConfig(loadPath, wasm, reject));
+						}).then(function (module) {
+							return module['initFS'](me.config.persistentPaths).then(function () {
+								me.rtenv = module;
+								if (me.config.unloadAfterInit) Engine.unload();
+								resolve();
 							});
-						});
+						}).catch(reject);
 					});
+
 				}
 				preloader.setProgressFunc(this.config.onProgress);
 				initPromise = doInit(loadPromise);

@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ".github/workflows/version-deploy.yml"
+DECODER_DIRECTORY = Path("vendor/chipdale-brotli-2.3.2")
 PUBLIC_FILES = (
     "index.html",
     "index.js",
@@ -80,10 +81,15 @@ def author_login() -> str:
     return verified_login(match[1]) if match else ""
 
 
-def stamp_html(html: str, version: str, built_at: str, author: str = "") -> str:
+def stamp_html(html: str, version: str, built_at: str, author: str = "",
+               compact_engine: str = "", loader: str = "index.js") -> str:
     if html.count(ENGINE_SCRIPT) != 1:
         raise ValueError("No se encontró una única carga de index.js")
 
+    if compact_engine and not re.fullmatch(r"engine-[a-f0-9]{16}\.bin", compact_engine):
+        raise ValueError("Nombre del motor compacto no válido")
+    if loader != "index.js" and not re.fullmatch(r"index-loader-[a-f0-9]{16}\.js", loader):
+        raise ValueError("Nombre del cargador no válido")
     published = datetime.fromisoformat(built_at).astimezone(
         ZoneInfo("America/Argentina/Cordoba")
     ).strftime("%d/%m/%Y - %H:%M hs")
@@ -93,9 +99,10 @@ def stamp_html(html: str, version: str, built_at: str, author: str = "") -> str:
         f"window.chipdaleBuildTime = {json.dumps(built_at)};"
         f"window.chipdalePublishedText = {json.dumps(published)};"
         f"window.chipdaleCommitLogin = {json.dumps(verified_login(author))};"
+        f"window.chipdaleCompactEngine = {json.dumps(compact_engine)};"
         "</script>\n\t\t"
     )
-    return html.replace(ENGINE_SCRIPT, build_script + ENGINE_SCRIPT, 1)
+    return html.replace(ENGINE_SCRIPT, build_script + f'<script src="{loader}"></script>', 1)
 
 
 def fingerprint_pack(output: Path) -> str:
@@ -130,6 +137,30 @@ def select_pack(html: str, filename: str, pack_size: int | None = None) -> str:
     return html.replace(config, config + '"mainPack":' + encoded + ",", 1)
 
 
+def build_fast_engine(output: Path) -> tuple[str, str]:
+    """Publish a Brotli sibling without removing the stock WebAssembly fallback."""
+    wasm = output / "index.wasm"
+    temporary = output / "engine.tmp"
+    subprocess.run(["node", "-e", """
+        const fs = require('node:fs');
+        const zlib = require('node:zlib');
+        const [input, output] = process.argv.slice(1);
+        const data = fs.readFileSync(input);
+        const packed = zlib.brotliCompressSync(data, { params: {
+            [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+            [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length,
+        } });
+        if (!zlib.brotliDecompressSync(packed).equals(data)) throw Error('WASM mismatch');
+        fs.writeFileSync(output, packed);
+    """, str(wasm), str(temporary)], check=True)
+    compact_engine = f"engine-{hashlib.sha256(temporary.read_bytes()).hexdigest()[:16]}.bin"
+    temporary.rename(output / compact_engine)
+    loader = (output / "index.js").read_bytes()
+    loader_name = f"index-loader-{hashlib.sha256(loader).hexdigest()[:16]}.js"
+    (output / loader_name).write_bytes(loader)
+    return compact_engine, loader_name
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
@@ -151,6 +182,8 @@ def main() -> None:
         source = args.pack if filename == "index.pck" else ROOT / filename
         shutil.copy2(source, output / filename)
 
+    shutil.copytree(ROOT / DECODER_DIRECTORY, output / DECODER_DIRECTORY)
+
     html_path = output / "index.html"
     game_pack = fingerprint_pack(output)
     if args.previous_pack is not None:
@@ -158,8 +191,9 @@ def main() -> None:
     html = select_pack(
         html_path.read_text(encoding="utf-8"), game_pack, (output / game_pack).stat().st_size
     )
+    compact_engine, loader = build_fast_engine(output)
     html_path.write_text(
-        stamp_html(html, version, built_at, author_login()),
+        stamp_html(html, version, built_at, author_login(), compact_engine, loader),
         encoding="utf-8",
     )
     print(f"Chip 'n Dale {version} — {built_at}")

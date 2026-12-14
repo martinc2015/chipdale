@@ -41,44 +41,39 @@ body {
 	outline: none;
 }
 
-#status, #status-splash, #status-progress {
+#status, #status-progress {
 	position: absolute;
 	left: 0;
 	right: 0;
 }
 
-#status, #status-splash {
-	top: 0;
-	bottom: 0;
+#status {
+	inset: 0;
 }
 
 #status {
-	background-color: #161832;
+	background: radial-gradient(ellipse at 50% 60%, #263258 0%, #161832 66%);
+	z-index: 1;
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
 	align-items: center;
-	visibility: hidden;
+	visibility: visible;
 }
 
-#status-splash {
-	max-height: 100%;
-	max-width: 100%;
-	margin: auto;
+#status-brand {
+	color: #ffe088;
+	font: 700 clamp(20px, 6vw, 38px)/1.15 ui-monospace, monospace;
+	text-align: center;
+	text-shadow: 3px 3px #38254a;
+	padding: 0 16px;
+	margin: 0 0 10px;
 }
 
-#status-splash.show-image--false {
-	display: none;
-}
-
-#status-splash.fullsize--true {
-	height: 100%;
-	width: 100%;
-	object-fit: contain;
-}
-
-#status-splash.use-filter--false {
-	image-rendering: pixelated;
+#status-caption {
+	font: 400 15px system-ui, sans-serif;
+	color: #ecebff;
+	margin: 0;
 }
 
 #status-progress, #status-notice {
@@ -120,8 +115,9 @@ body {
 		</noscript>
 
 		<div id="status">
-			<img id="status-splash" class="show-image--false fullsize--true use-filter--true" src="index.png" alt="">
-			<progress id="status-progress"></progress>
+			<p id="status-brand">RESCATE EN EL BOSQUE</p>
+			<p id="status-caption" role="status">Cargando el juego…</p>
+			<progress id="status-progress" aria-label="Progreso de carga"></progress>
 			<div id="status-notice"></div>
 		</div>
 
@@ -151,6 +147,7 @@ const engine = new Engine(GODOT_CONFIG);
 		statusOverlay.style.visibility = 'visible';
 		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
 		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		document.getElementById('status-caption').hidden = mode === 'notice';
 		statusMode = mode;
 	}
 

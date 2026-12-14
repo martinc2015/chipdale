@@ -21,6 +21,17 @@ class VersionTests(unittest.TestCase):
         self.assertIn('window.chipdaleCommitLogin = "martinc2015"', stamped)
         self.assertLess(stamped.index("chipdaleBuildVersion"), stamped.index("index.js"))
 
+    def test_stamp_selects_only_fingerprinted_boot_files(self):
+        html = '<script src="index.js"></script>'
+        args = (html, "1.046", "2026-12-14T16:00:00-03:00", "martinc2015")
+        out = stamp_html(*args, "engine-1234567890abcdef.bin", "index-loader-fedcba0987654321.js")
+        self.assertIn('window.chipdaleCompactEngine = "engine-1234567890abcdef.bin";', out)
+        self.assertIn('<script src="index-loader-fedcba0987654321.js"></script>', out)
+        with self.assertRaises(ValueError):
+            stamp_html(*args, "../engine.bin", "index.js")
+        with self.assertRaises(ValueError):
+            stamp_html(*args, "", "../index.js")
+
     def test_author_is_only_a_github_login(self):
         html = '<script src="index.js"></script>'
         for invalid in ('martin@example.com', '</script>', 'a' * 40):
