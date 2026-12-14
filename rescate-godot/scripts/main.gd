@@ -893,7 +893,8 @@ func spawn_sparkle(g: Game, x: float, y: float, col: String, n := 5) -> void:
 			"grav": 60.0, "shape": "star"})
 
 func float_text(g: Game, x: float, y: float, text: String, col: String) -> void:
-	g.texts.append({"x": x, "y": y, "text": text, "col": col, "life": 1.0})
+	g.texts.append({"x": x, "y": y, "text": text, "col": col, "life": 1.0,
+		"score": text.begins_with("+") and text.substr(1).is_valid_int()})
 
 func show_msg(t: String) -> void:
 	msg_text = t
@@ -1518,6 +1519,9 @@ func kill_enemy(g: Game, e: Enemy, by = null, bonus := 1) -> void:
 	spawn_burst(g, e.x + e.w / 2.0, e.y + e.h / 2.0, "#ffd080", 6)
 	spawn_puff_ring(g, e.x + e.w / 2.0, e.y + e.h / 2.0, "#f0e8e0", 8)
 	spawn_sparkle(g, e.x + e.w / 2.0, e.y + e.h / 2.0 - 4, "#fff0a0", 4)
+	# Visual only: the quick pixel burst uses no extra gameplay RNG.
+	g.particles.append({"x": e.x + e.w / 2.0, "y": e.y + e.h / 2.0,
+		"vx": 0.0, "vy": 0.0, "grav": 0.0, "life": 0.20, "shape": "knockout"})
 	float_text(g, e.x, e.y - 6, "+%d" % pts, "#ffd966")
 	synth.play("enemy_die")
 	if randf() < 0.25:
@@ -2591,6 +2595,22 @@ func blit(img: Image, x: float, y: float) -> void:
 func text(t: String, x: float, y: float, col: String, scale := 1, align := 0) -> void:
 	PixelFont.draw(fb, t, int(x), int(y), Art.C(col), scale, align, Color(0, 0, 0, 1))
 
+func draw_float_text(t: Dictionary) -> void:
+	if t["life"] < 0.05:
+		return
+	var x: float = t["x"] - ox + 6
+	var y: float = t["y"] - oy - 6
+	if not t["score"]:
+		text(t["text"], x, y, t["col"], 1, 1)
+		return
+	if x < -6.0 or x > frame_width + 6.0 or y < -6.0 or y >= frame_height:
+		return
+	var scale := 2 if (web_touch_enabled or phone_view_active) else 1
+	var img := PixelFont.score_image(t["text"], Art.C(t["col"]), scale)
+	var pos := Vector2i(clampi(roundi(x - img.get_width() * 0.5), 1, maxi(1, frame_width - img.get_width() - 1)),
+		maxi(0, roundi(y - (scale - 1) * 5 - 1)))
+	fb.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), pos)
+
 func render() -> void:
 	var story_bg: String = story[story_i]["bg"] if state == "story" and not story.is_empty() else ""
 	var show_level := game != null and (story_bg == "game" or state in ["intro", "playing", "paused", "gameover", "victory"])
@@ -2793,9 +2813,12 @@ func render_game(g: Game) -> int:
 		blit(S[pr.get("sprite", "rock")], pr["x"], pr["y"])
 	draw_meteor(g)
 	for p in g.particles:
-		if p["life"] < 0.05:
+		if p["life"] < 0.05 and p.get("shape") != "knockout":
 			continue
 		match p.get("shape", ""):
+			"knockout":
+				var phase := clampi(floori((0.20 - p["life"]) * 20.0), 0, 3)
+				blit_c(FX.knockout(phase), p["x"], p["y"])
 			"puff":
 				var k: float = p["life"] / p["max"]
 				blit_c(FX.puff(int(p["r0"] + (1.0 - k) * p["grow"]), p["col"], 0.75 * k + 0.1), p["x"], p["y"])
@@ -2814,8 +2837,7 @@ func render_game(g: Game) -> int:
 			var vi: Image = vp[0]
 			fb.blend_rect(vi, Rect2i(Vector2i.ZERO, vi.get_size()), Vector2i(vp[1], vp[2]))
 	for t in g.texts:
-		if t["life"] >= 0.05:
-			text(t["text"], t["x"] - ox + 6, t["y"] - oy - 6, t["col"], 1, 1)
+		draw_float_text(t)
 	ox = 0; oy = 0
 	var boss_bar_y := draw_hud(g)
 	if g.boss != null and g.boss.alive and g.boss_active:

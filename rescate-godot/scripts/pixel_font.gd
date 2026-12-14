@@ -143,3 +143,37 @@ static func _draw_raw(img: Image, t: String, x: int, y: int, col: Color, scale: 
 					if line[c] == "#":
 						img.fill_rect(Rect2i(cx + c * scale, top + row * scale, scale, scale), col)
 		cx += 6 * scale
+
+# Cached retro score stamps: open zeroes, large solid strokes and a full dark
+# outline. Do not change the shared menu/HUD font or antialias the pixel edges.
+const SCORE_ZERO := [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."]
+static var _score_cache := {}
+
+static func score_image(value: String, ink: Color, scale: int) -> Image:
+	var key := "%s|%s|%d" % [value, ink.to_html(), scale]
+	if _score_cache.has(key):
+		return _score_cache[key]
+	var pad := 2
+	var img := Image.create_empty(width(value, scale) + pad * 2, 7 * scale + pad * 2, false, Image.FORMAT_RGBA8)
+	var pixels: Array[Vector2i] = []
+	for i in value.length():
+		var ch := value[i]
+		var glyph: Array = SCORE_ZERO if ch == "0" else GLYPHS.get(ch, [])
+		for row in glyph.size():
+			for col in 5:
+				if glyph[row][col] == "#":
+					pixels.append(Vector2i(pad + (6 * i + col) * scale, pad + row * scale))
+	var outline := Color("#1c1227")
+	for pos in pixels:
+		img.fill_rect(Rect2i(pos - Vector2i(1, 1), Vector2i(scale + 2, scale + 2)), outline)
+	var highlight := ink.lerp(Color.WHITE, 0.62)
+	for pos in pixels:
+		img.fill_rect(Rect2i(pos, Vector2i(scale, scale)), ink)
+		if pos.y <= pad + scale:
+			img.fill_rect(Rect2i(pos, Vector2i(scale, 1)), highlight)
+	# Score values and colors are normally a tiny fixed set. Cap the cache for
+	# future game modes that may award arbitrary combo scores.
+	if _score_cache.size() >= 64:
+		_score_cache.clear()
+	_score_cache[key] = img
+	return img

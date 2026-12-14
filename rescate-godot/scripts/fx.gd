@@ -132,3 +132,30 @@ static func panel(w: int, h: int, accent := "#b1bbd8") -> Image:
 	img.set_pixel(w - 2, 2, edge)
 	_cache[key] = img
 	return img
+
+# Four small, cached frames for a crisp enemy knockout. The flash opens into
+# an angular ring, followed by dark-edged sparks rather than a bright screen flash.
+static func knockout(phase: int) -> Image:
+	var key := "knockout|%d" % phase
+	if _cache.has(key):
+		return _cache[key]
+	var size := 33
+	var center := size / 2
+	var img := Art.new_img(size, size)
+	var radius := 4 + phase * 3
+	var rim := Color("#4a203b")
+	var edge := Color(["#ffcc70", "#ffc05a", "#f08a51", "#a35859"][phase])
+	var light := Color("#fff0b7")
+	for y in size:
+		for x in size:
+			var dx := absi(x - center)
+			var dy := absi(y - center)
+			var distance := maxi(dx, dy) + mini(dx, dy) / 2
+			if phase < 3 and absi(distance - radius) <= 1:
+				img.set_pixel(x, y, edge if distance == radius else rim)
+			if phase == 0 and dx + dy <= 3:
+				img.set_pixel(x, y, light)
+			if phase > 0 and ((dx == 0 and dy == radius + 2) or (dy == 0 and dx == radius + 2) or (dx == dy and dx == radius * 2 / 3)):
+				img.set_pixel(x, y, light if phase < 3 else edge)
+	_cache[key] = img
+	return img

@@ -63,6 +63,49 @@ func check_pause_checkerboard() -> void:
 		check("pause checkerboard matches every pixel at %s" % dimensions, expected.get_data() == actual.get_data())
 
 
+func check_score_popups() -> void:
+	var ink := Color("#ffd966")
+	for value in ["+50", "+100", "+300"]:
+		var desktop := PixelFont.score_image(value, ink, 1)
+		var phone := PixelFont.score_image(value, ink, 2)
+		check("arcade digits render twice as tall on touch (%s)" % value,
+			desktop.get_height() == 11 and phone.get_height() == 18
+			and phone.get_width() - 4 == (desktop.get_width() - 4) * 2)
+		check("score sprite has a dark border and solid fill (%s)" % value,
+			phone.get_pixel(5, 5) == Color("#1c1227") and phone.get_pixel(6, 7) == ink)
+		check("score sprite is reused (%s)" % value, PixelFont.score_image(value, ink, 2) == phone)
+	var zero := PixelFont.score_image("+100", ink, 2)
+	check("score zero stays open without a diagonal",
+		zero.get_pixel(30, 9).a == 0.0)
+	var effect := FX.knockout(0)
+	check("knockout uses cached frames and expands into sparse pixels",
+		effect == FX.knockout(0) and effect.get_pixel(16, 16).a > 0.0
+		and FX.knockout(3).get_pixel(16, 16).a == 0.0)
+	start(1)
+	var g = m.game
+	var p = g.players[0]
+	var nut = g.items.filter(func(item): return item.type == "nut")[0]
+	p.x = nut.x; p.y = nut.y
+	m.update_items(g, 0.0)
+	check("acorn still awards 50 and draws a numeric popup",
+		p.score == 50 and g.texts[0]["text"] == "+50" and g.texts[0]["score"])
+	var e = g.enemies.filter(func(enemy): return enemy.type == "slime")[0]
+	m.kill_enemy(g, e, p)
+	m.kill_enemy(g, e, p)
+	check("KO still awards 100 once and adds one flash",
+		p.score == 150 and g.texts[1]["text"] == "+100" and g.texts[1]["score"]
+		and g.particles.filter(func(fx): return fx.get("shape") == "knockout").size() == 1)
+	m.float_text(g, p.x, p.y, "+1 ENERGÍA", "#ff8aa0")
+	check("energy popup keeps the original text style", not g.texts[-1]["score"])
+	m.update_particles(g, 0.25)
+	check("knockout flushes before the score vanishes",
+		g.particles.all(func(fx): return fx.get("shape") != "knockout") and g.texts.size() == 3)
+	m.update_particles(g, 0.8)
+	check("score popups use their original lifetime", g.texts.is_empty())
+	m.game = null
+	m.state = "menu"
+
+
 func check_boss_life_reward() -> void:
 	for remaining in [5, 2]:
 		start(2)
@@ -1619,6 +1662,7 @@ func audit_fix_checks() -> void:
 			m.update_boss(g, m.DT)
 			check("level %d boss defeat removes shots and unlocks the exit" % (level + 1), not b.alive and g.projectiles.is_empty() and g.exit != null and not g.exit["locked"] and (g.gate_tx < 0 or g.gate_open))
 
+	check_score_popups()
 	check_boss_life_reward()
 	boss_gem_crate_checks()
 	baron_transform_checks()
