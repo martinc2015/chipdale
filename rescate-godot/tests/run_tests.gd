@@ -818,10 +818,16 @@ func life_reserve_checks() -> void:
 	check("heart expires like the score popups", g.texts.is_empty())
 	var desktop: Image = m.S["ui_heart_loss"]
 	var mobile: Image = m.S["ui_heart_loss_touch"]
-	check("desktop and touch heart stamps keep the red minus on transparent pixels",
+	var red := Color("#ff3333")
+	check("desktop and touch minus stays transparent around a thicker red stroke",
 		desktop.get_size() == Vector2i(20, 13) and mobile.get_size() == Vector2i(28, 18)
-		and desktop.get_pixel(3, 6) == Color("#ff5a7a") and mobile.get_pixel(3, 8) == Color("#ff5a7a")
-		and desktop.get_pixel(3, 5).a == 0.0 and mobile.get_pixel(3, 7).a == 0.0)
+		and desktop.get_pixel(7, 7) == red and mobile.get_pixel(10, 10) == red
+		and desktop.get_pixel(2, 6) == red and mobile.get_pixel(2, 8) == red
+		and desktop.get_pixel(3, 5).a == 0.0 and mobile.get_pixel(3, 7).a == 0.0
+		and desktop.get_pixel(3, 8).a == 0.0 and mobile.get_pixel(3, 11).a == 0.0)
+	check("floating heart itself uses the saturated loss red without changing the HUD",
+		desktop.get_pixel(11, 6) == red and mobile.get_pixel(16, 8) == red
+		and (m.S["ui_heart"] as Image).get_pixel(2, 4) == Color("#ff5a7a"))
 	for stamp: Image in [desktop, mobile]:
 		var soft_pixels := 0
 		var dark_pixels := 0

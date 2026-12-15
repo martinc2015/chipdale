@@ -4,6 +4,7 @@ extends RefCounted
 class_name ItemArt
 
 const OUT := "#1c1424"
+const HEART_LOSS_RED := "#ff3333"
 
 static func _img(w: int, h: int, g: Dictionary, pal: Dictionary, outline := true) -> Image:
 	if outline:
@@ -230,10 +231,10 @@ static func _heart_loss(heart: Image, scale: float) -> Image:
 			if glyph.get_pixel(x, y).a > 0.0:
 				var center := Vector2i(x + 2, y + 2)
 				for step in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-					stamp.set_pixelv(center + step, Color("#a82e4c8c"))
+					stamp.set_pixelv(center + step, Color("#a823238c"))
 	stamp.blit_rect_mask(glyph, glyph, Rect2i(Vector2i.ZERO, glyph.get_size()), Vector2i(2, 2))
 	var minus_top := roundi(4 * scale)
-	stamp.fill_rect(Rect2i(2, 2 + minus_top, roundi(5 * scale), roundi(5 * scale) - minus_top), Color("#ff5a7a"))
+	stamp.fill_rect(Rect2i(2, 2 + minus_top, roundi(6 * scale), roundi(6 * scale) - minus_top), Color(HEART_LOSS_RED))
 	return stamp
 
 static func _steel_nut() -> Image:
@@ -306,7 +307,7 @@ static func build(S: Dictionary) -> void:
 	S["ui_heart"] = _ui_heart("#ff5a7a", "#c8304e", false)
 	S["ui_heart2"] = _ui_heart("#5ad0f8", "#2a88c0", false)
 	S["ui_heart_empty"] = _ui_heart("", "", true)
-	var heart_loss := _ui_heart("#ff5a7a", "#c8304e", false, false)
+	var heart_loss := _ui_heart(HEART_LOSS_RED, "#be1726", false, false)
 	S["ui_heart_loss"] = _heart_loss(heart_loss, 1.0)
 	S["ui_heart_loss_touch"] = _heart_loss(heart_loss, 1.5)
 	# face icons cut from the idle frames (head and ears)
