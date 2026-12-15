@@ -808,12 +808,26 @@ func life_reserve_checks() -> void:
 	check("new run starts with five hearts and five attempts", p.lives == 5 and p.attempts == 5)
 	m.hurt_player(g, p)
 	check("nonfatal hit loses a heart, not an attempt", p.lives == 4 and p.attempts == 5 and not p.dead)
+	check("damage creates one floating minus-heart without affecting score",
+		g.texts.size() == 1 and g.texts[0].get("heart_loss", false) and p.score == 0
+		and is_equal_approx(g.texts[0]["x"], p.x + 2.0))
+	var popup_y: float = g.texts[0]["y"]
+	m.update_particles(g, 0.25)
+	check("heart rises at the same rate as score", is_equal_approx(g.texts[0]["y"], popup_y - 5.0))
+	m.update_particles(g, 0.75)
+	check("heart expires like the score popups", g.texts.is_empty())
+	var desktop: Image = m.S["ui_heart_loss"]
+	var mobile: Image = m.S["ui_heart_loss_touch"]
+	check("desktop and touch heart stamps have a solid red minus and dark outline",
+		desktop.get_size() == Vector2i(20, 13) and mobile.get_size() == Vector2i(28, 18)
+		and desktop.get_pixel(3, 6) == Color("#ff5a7a") and mobile.get_pixel(3, 8) == Color("#ff5a7a")
+		and desktop.get_pixel(3, 5) == Color("#1c1227") and mobile.get_pixel(3, 7) == Color("#1c1227"))
 	p.lives = 2
 	p.nuts = 49
 	g.items = [m.Item.new(p.x, p.y, "nut"), m.Item.new(p.x, p.y, "heart")]
 	m.update_items(g, 0.0)
 	check("heart and acorn rewards heal without granting attempts", p.lives == 4 and p.attempts == 5)
-	check("heart and acorn healing report energy, not extra lives", g.texts.filter(func(t): return t["text"] == "+1 ENERGÍA").size() == 2)
+	check("heart and acorn healing report energy, not extra lives", g.texts.filter(func(t): return t.get("text") == "+1 ENERGÍA").size() == 2)
 	p.lives = p.max_lives
 	g.texts.clear()
 	g.items = [m.Item.new(p.x, p.y, "life_gem"), m.Item.new(p.x, p.y, "heart")]
@@ -959,7 +973,7 @@ func pit_invulnerability_checks() -> void:
 	var p = g.players[0]
 	p.invuln = 1.6
 	m.hurt_player(g, p)
-	check("enemy damage still respects blinking protection", p.lives == 5 and p.attempts == 5)
+	check("enemy damage still respects blinking protection", p.lives == 5 and p.attempts == 5 and g.texts.is_empty())
 	p.safe_x = 64
 	p.safe_y = 160
 	p.fell_out = true
@@ -967,11 +981,17 @@ func pit_invulnerability_checks() -> void:
 	m.tick()
 	check("a pit costs exactly one heart during blinking, even with a simultaneous hazard", p.lives == 4 and p.attempts == 5 and not p.dead)
 	check("a nonlethal protected fall returns to the safe point and keeps protection", absf(p.x - 64.0) < 1.0 and p.invuln > 0)
+	check("simultaneous pit and hazard show one heart by the safe landing", g.texts.size() == 1
+		and g.texts[0].get("heart_loss", false) and is_equal_approx(g.texts[0]["x"], p.x + 2.0))
+	g.texts.clear()
 	p.lives = 1
 	p.fell_out = true
 	g.hit_stop = 0
 	m.tick()
 	check("a pit on the last heart consumes one full life even while blinking", p.dead and p.lives == 0 and p.attempts == 4)
+	check("fatal pit still shows a single heart at the last safe location", g.texts.size() == 1
+		and g.texts[0].get("heart_loss", false) and is_equal_approx(g.texts[0]["x"], p.safe_x + 2.0)
+		and is_equal_approx(g.texts[0]["y"], p.safe_y - 8.0 - 20.0 / 60.0))
 	frames(90)
 	wait_playing()
 	p = m.game.players[0]

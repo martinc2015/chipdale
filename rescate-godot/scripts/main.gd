@@ -1045,10 +1045,12 @@ func update_meteor(g: Game, dt: float) -> void:
 func approach(v: float, target: float, amount: float) -> float:
 	return min(target, v + amount) if v < target else max(target, v - amount)
 
-func hurt_player(g: Game, p: Player, from_x = null, ignore_invulnerability := false) -> void:
+func hurt_player(g: Game, p: Player, from_x = null, ignore_invulnerability := false) -> Dictionary:
 	if p.dead or p.out or g.completed or (p.invuln > 0 and not ignore_invulnerability):
-		return
+		return {}
 	p.lives -= 1
+	var popup := {"x": p.x + 2.0, "y": p.y - 4.0, "life": 1.0, "heart_loss": true}
+	g.texts.append(popup)
 	p.invuln = 1.6
 	p.vy = -280.0
 	var away := -p.dir
@@ -1068,6 +1070,7 @@ func hurt_player(g: Game, p: Player, from_x = null, ignore_invulnerability := fa
 		p.vy = -320.0
 		if p.attempts <= 0 and g.players.all(func(q): return q.out or q.attempts <= 0):
 			synth.stop_music()
+	return popup
 
 func drop_carried(g: Game, p: Player) -> void:
 	var c: Crate = p.carrying
@@ -1257,10 +1260,17 @@ func update_player(g: Game, p: Player, inp: Dictionary, dt: float) -> void:
 	if p.fell_out:
 		p.fell_out = false
 		p.hit_hazard = false # A fall and a hazard on the same tick only cost one heart.
-		hurt_player(g, p, null, true)
+		var popup := hurt_player(g, p, null, true)
+		# A pit hit happens offscreen. Show the loss by the safe landing spot.
 		if p.dead:
+			if not popup.is_empty():
+				popup["x"] = p.safe_x + 2.0
+				popup["y"] = p.safe_y - 8.0
 			return
 		place_at_safe_spot(g, p)
+		if not popup.is_empty():
+			popup["x"] = p.x + 2.0
+			popup["y"] = p.y - 4.0
 	elif p.hit_hazard:
 		p.hit_hazard = false
 		hurt_player(g, p)
@@ -2602,13 +2612,18 @@ func draw_float_text(t: Dictionary) -> void:
 		return
 	var x: float = t["x"] - ox + 6
 	var y: float = t["y"] - oy - 6
-	if not t["score"]:
+	var heart_loss: bool = t.get("heart_loss", false)
+	if not heart_loss and not t["score"]:
 		text(t["text"], x, y, t["col"], 1, 1)
 		return
 	if x < -6.0 or x > frame_width + 6.0 or y < -6.0 or y >= frame_height:
 		return
 	var scale := 1.5 if (web_touch_enabled or phone_view_active) else 1.0
-	var img := PixelFont.score_image(t["text"], Art.C(t["col"]), scale)
+	var img: Image
+	if heart_loss:
+		img = S["ui_heart_loss_touch" if scale == 1.5 else "ui_heart_loss"]
+	else:
+		img = PixelFont.score_image(t["text"], Art.C(t["col"]), scale)
 	var pos := Vector2i(clampi(roundi(x - img.get_width() * 0.5), 1, maxi(1, frame_width - img.get_width() - 1)),
 		maxi(0, roundi(y - (scale - 1) * 5 - 1)))
 	fb.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), pos)

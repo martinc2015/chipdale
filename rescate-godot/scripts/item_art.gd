@@ -219,6 +219,19 @@ static func _ui_heart(col: String, dark: String, empty: bool) -> Image:
 	var img := _img(9, 9, g, {"r": col, "d": dark, "w": "#ffffff", "e": "#3a3448"})
 	return img
 
+static func _heart_loss(heart: Image, scale: float) -> Image:
+	var glyph := Art.new_img(16, 9)
+	glyph.blit_rect(heart, Rect2i(Vector2i.ZERO, heart.get_size()), Vector2i(7, 0))
+	glyph.fill_rect(Rect2i(0, 4, 5, 1), Color("#ff5a7a"))
+	glyph.resize(roundi(glyph.get_width() * scale), roundi(glyph.get_height() * scale), Image.INTERPOLATE_NEAREST)
+	var stamp := Art.new_img(glyph.get_width() + 4, glyph.get_height() + 4)
+	for y in glyph.get_height():
+		for x in glyph.get_width():
+			if glyph.get_pixel(x, y).a > 0.0:
+				stamp.fill_rect(Rect2i(x + 1, y + 1, 3, 3), Color("#1c1227"))
+	stamp.blend_rect(glyph, Rect2i(Vector2i.ZERO, glyph.get_size()), Vector2i(2, 2))
+	return stamp
+
 static func _steel_nut() -> Image:
 	var img := Art.new_img(10, 10)
 	const PIXELS := [
@@ -289,6 +302,8 @@ static func build(S: Dictionary) -> void:
 	S["ui_heart"] = _ui_heart("#ff5a7a", "#c8304e", false)
 	S["ui_heart2"] = _ui_heart("#5ad0f8", "#2a88c0", false)
 	S["ui_heart_empty"] = _ui_heart("", "", true)
+	S["ui_heart_loss"] = _heart_loss(S["ui_heart"], 1.0)
+	S["ui_heart_loss_touch"] = _heart_loss(S["ui_heart"], 1.5)
 	# face icons cut from the idle frames (head and ears)
 	for skin in ["hero", "hero2"]:
 		if S.has(skin + "_idle_r"):
