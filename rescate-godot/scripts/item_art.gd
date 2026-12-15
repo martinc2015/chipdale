@@ -201,7 +201,7 @@ static func _spike() -> Image:
 	return _img(16, 16, g, {"b": "#6a6c7a", "B": "#a0a3b5", "s": "#e4e6f0", "S": "#7a7e94", "l": "#c8cad8"})
 
 # ------------------------------------------------------------------ HUD icons
-static func _ui_heart(col: String, dark: String, empty: bool) -> Image:
+static func _ui_heart(col: String, dark: String, empty: bool, outline := true) -> Image:
 	var g := {}
 	Art._disc(g, 2.6, 2.6, 2.1, 2.1, "r")
 	Art._disc(g, 6.4, 2.6, 2.1, 2.1, "r")
@@ -216,20 +216,24 @@ static func _ui_heart(col: String, dark: String, empty: bool) -> Image:
 			if p.x >= 5 and p.y >= 3:
 				g[p] = "d"
 		_put(g, [[2, 2]], "w")
-	var img := _img(9, 9, g, {"r": col, "d": dark, "w": "#ffffff", "e": "#3a3448"})
+	var img := _img(9, 9, g, {"r": col, "d": dark, "w": "#ffffff", "e": "#3a3448"}, outline)
 	return img
 
 static func _heart_loss(heart: Image, scale: float) -> Image:
 	var glyph := Art.new_img(16, 9)
 	glyph.blit_rect(heart, Rect2i(Vector2i.ZERO, heart.get_size()), Vector2i(7, 0))
-	glyph.fill_rect(Rect2i(0, 4, 5, 1), Color("#ff5a7a"))
 	glyph.resize(roundi(glyph.get_width() * scale), roundi(glyph.get_height() * scale), Image.INTERPOLATE_NEAREST)
 	var stamp := Art.new_img(glyph.get_width() + 4, glyph.get_height() + 4)
+	# Only the heart has a soft, single-pixel edge. The minus has no backing.
 	for y in glyph.get_height():
 		for x in glyph.get_width():
 			if glyph.get_pixel(x, y).a > 0.0:
-				stamp.fill_rect(Rect2i(x + 1, y + 1, 3, 3), Color("#1c1227"))
-	stamp.blend_rect(glyph, Rect2i(Vector2i.ZERO, glyph.get_size()), Vector2i(2, 2))
+				var center := Vector2i(x + 2, y + 2)
+				for step in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+					stamp.set_pixelv(center + step, Color("#a82e4c8c"))
+	stamp.blit_rect_mask(glyph, glyph, Rect2i(Vector2i.ZERO, glyph.get_size()), Vector2i(2, 2))
+	var minus_top := roundi(4 * scale)
+	stamp.fill_rect(Rect2i(2, 2 + minus_top, roundi(5 * scale), roundi(5 * scale) - minus_top), Color("#ff5a7a"))
 	return stamp
 
 static func _steel_nut() -> Image:
@@ -302,8 +306,9 @@ static func build(S: Dictionary) -> void:
 	S["ui_heart"] = _ui_heart("#ff5a7a", "#c8304e", false)
 	S["ui_heart2"] = _ui_heart("#5ad0f8", "#2a88c0", false)
 	S["ui_heart_empty"] = _ui_heart("", "", true)
-	S["ui_heart_loss"] = _heart_loss(S["ui_heart"], 1.0)
-	S["ui_heart_loss_touch"] = _heart_loss(S["ui_heart"], 1.5)
+	var heart_loss := _ui_heart("#ff5a7a", "#c8304e", false, false)
+	S["ui_heart_loss"] = _heart_loss(heart_loss, 1.0)
+	S["ui_heart_loss_touch"] = _heart_loss(heart_loss, 1.5)
 	# face icons cut from the idle frames (head and ears)
 	for skin in ["hero", "hero2"]:
 		if S.has(skin + "_idle_r"):

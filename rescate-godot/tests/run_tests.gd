@@ -818,10 +818,21 @@ func life_reserve_checks() -> void:
 	check("heart expires like the score popups", g.texts.is_empty())
 	var desktop: Image = m.S["ui_heart_loss"]
 	var mobile: Image = m.S["ui_heart_loss_touch"]
-	check("desktop and touch heart stamps have a solid red minus and dark outline",
+	check("desktop and touch heart stamps keep the red minus on transparent pixels",
 		desktop.get_size() == Vector2i(20, 13) and mobile.get_size() == Vector2i(28, 18)
 		and desktop.get_pixel(3, 6) == Color("#ff5a7a") and mobile.get_pixel(3, 8) == Color("#ff5a7a")
-		and desktop.get_pixel(3, 5) == Color("#1c1227") and mobile.get_pixel(3, 7) == Color("#1c1227"))
+		and desktop.get_pixel(3, 5).a == 0.0 and mobile.get_pixel(3, 7).a == 0.0)
+	for stamp: Image in [desktop, mobile]:
+		var soft_pixels := 0
+		var dark_pixels := 0
+		for y in stamp.get_height():
+			for x in stamp.get_width():
+				var pixel := stamp.get_pixel(x, y)
+				if pixel.a > 0.0 and pixel.a < 1.0:
+					soft_pixels += 1
+				elif pixel.a == 1.0 and pixel.r < 0.5:
+					dark_pixels += 1
+		check("heart edge is soft without any opaque dark border", soft_pixels > 0 and dark_pixels == 0)
 	p.lives = 2
 	p.nuts = 49
 	g.items = [m.Item.new(p.x, p.y, "nut"), m.Item.new(p.x, p.y, "heart")]
