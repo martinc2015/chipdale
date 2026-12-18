@@ -669,11 +669,6 @@ func enrich_level(g: Game) -> void:
 		for e in [50, 110, 160]:
 			g.enemies.append(Enemy.new(e * TILE, 10 * TILE, "beetle"))
 		g.items.append(Item.new(36 * TILE + 2, 7 * TILE, "gem")); g.items.append(Item.new(141 * TILE + 2, 6 * TILE, "gem"))
-	elif th == "city":
-		plats = [[60, 8, "h", 64, 40], [130, 7, "v", 48, 32]]
-		g.enemies.append(Enemy.new(45 * TILE, 10 * TILE, "beetle")); g.enemies.append(Enemy.new(100 * TILE, 10 * TILE, "beetle"))
-		g.enemies.append(Enemy.new(155 * TILE, 10 * TILE, "bat"))
-		g.items.append(Item.new(61 * TILE + 2, 6 * TILE, "gem"))
 	elif th == "forest":
 		g.enemies.append(Enemy.new(55 * TILE, 10 * TILE, "slime")); g.enemies.append(Enemy.new(120 * TILE, 10 * TILE, "beetle"))
 		g.enemies.append(Enemy.new(150 * TILE, 10 * TILE, "slime"))
@@ -748,33 +743,65 @@ func ground_row(lvl: Dictionary, tx: int) -> int:
 	return -1
 
 # Optional upper route: a spring launches you to a long high path with nuts and a gem.
+# Optional routes are chapter-specific: urban levels, Lab and Sewer author their own rewards.
 func add_high_routes(g: Game) -> void:
 	var lvl: Dictionary = g.level
-	if lvl["theme"] in ["volcano", "clocktower"] or lvl["id"] == "sewer":
+	var id: String = lvl["id"]
+	if id not in ["garden", "workshop", "mountain", "fortress"]:
 		return
-	for f in [0.27, 0.57]:
-		var x0 := int(lvl["width"] * f)
+	for route in 2:
+		var x0 := int(lvl["width"] * (0.27 if route == 0 else 0.57))
 		var gy := -1
 		for tries in 16:
-			var g0 := ground_row(lvl, x0)
-			if g0 > 4 and g0 == ground_row(lvl, x0 + 1) and tile_at(lvl, x0, g0 - 1) == "." and tile_at(lvl, x0 + 1, g0 - 1) == ".":
-				gy = g0
+			var floor := ground_row(lvl, x0)
+			if floor > 4 and floor == ground_row(lvl, x0 + 1) and tile_at(lvl, x0, floor - 1) == "." and tile_at(lvl, x0 + 1, floor - 1) == ".":
+				gy = floor
 				break
 			x0 += 1
-		if gy < 0:
+		if gy < 10:
 			continue
 		var pr := gy - 8
-		if pr < 2:
-			continue
-		var xs := x0 + 2
-		var xe: int = min(lvl["width"] - 30, x0 + 26)
-		for tx in range(xs, xe + 1):
-			var ch := tile_at(lvl, tx, pr)
-			if ch == "." or ch == "P":
-				set_tile(lvl, tx, pr, "P")
-			if (tx - xs) % 2 == 1 and tx < xe - 1:
-				g.items.append(Item.new(tx * TILE + 2, (pr - 1) * TILE + 2, "nut"))
-		g.items.append(Item.new(int((xs + xe) / 2) * TILE + 2, (pr - 2) * TILE, "gem"))
+		# Each segment: start, end, and vertical offset from the first landing shelf.
+		var sections: Array[Vector3i] = []
+		match id:
+			"garden":
+				if route == 0:
+					sections = [Vector3i(2, 26, 0)]
+				else:
+					sections = [Vector3i(2, 7, 0), Vector3i(10, 14, 1), Vector3i(18, 22, 0)]
+			"workshop":
+				# Short service decks step down, with a reward on the far maintenance platform.
+				if route == 0:
+					sections = [Vector3i(2, 6, 0), Vector3i(8, 12, 1), Vector3i(15, 19, 2)]
+				else:
+					sections = [Vector3i(2, 8, 0), Vector3i(12, 16, 1)]
+			"mountain":
+				# Sparse snow shelves, with room to stop before the next gap.
+				if route == 0:
+					sections = [Vector3i(2, 5, 0), Vector3i(9, 12, 1), Vector3i(16, 19, 0)]
+				else:
+					sections = [Vector3i(2, 6, 0), Vector3i(11, 14, 1)]
+			"fortress":
+				# A short lookout at each established trampoline, not a bypass to the boss.
+				if route == 0:
+					sections = [Vector3i(2, 5, 0), Vector3i(9, 12, 2)]
+				else:
+					sections = [Vector3i(2, 5, 0)]
+		for ledge in sections:
+			var end := mini(int(lvl["width"]) - 30, x0 + ledge.y)
+			var row := pr + ledge.z
+			for tx in range(x0 + ledge.x, end + 1):
+				var ch := tile_at(lvl, tx, row)
+				if ch == "." or ch == "P":
+					set_tile(lvl, tx, row, "P")
+				if (tx - x0 - ledge.x) % 2 == 1 and tx < end - 1:
+					g.items.append(Item.new(tx * TILE + 2, (row - 1) * TILE + 2, "nut"))
+		var last: Vector3i = sections.back()
+		var reward_x := x0 + int((last.x + last.y) / 2.0)
+		var reward_y := pr + last.z - 1
+		if id == "garden" and route == 0:
+			reward_y -= 1
+		g.items.append(Item.new(reward_x * TILE + 2, reward_y * TILE, "gem"))
 		var sp := Item.new(x0 * TILE, (gy - 1) * TILE, "spring")
 		sp.power = -650.0
 		g.items.append(sp)

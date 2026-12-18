@@ -77,6 +77,34 @@ static func _material(img: Image, visuals: String) -> void:
 				img.set_pixel(x, y, Color(grade.r, grade.g, grade.b, c.a))
 
 
+# Rolled zinc roofs and grating share the same collision tiles as the brick street.
+static func _zinc(img: Image, kind: String, variant: int) -> void:
+	var walkway := kind == "walkway"
+	var soft := Color("#62777c") if walkway else Color("#52616f")
+	var seam := Color("#293d47")
+	var rim := Color("#9eafb1")
+	var steel := Color("#75898d")
+	for y in img.get_height():
+		for x in img.get_width():
+			if img.get_pixel(x, y).a <= 0.0:
+				continue
+			var color := soft
+			if y == 0 or (y == 1 and kind in ["top", "walkway"]):
+				color = rim
+			elif y == img.get_height() - 1 or x == 15:
+				color = seam
+			elif walkway:
+				color = steel if (x + 1) % 4 < 2 else seam
+			else:
+				if (x + variant * 2) % 8 == 1:
+					color = steel
+				elif (x + variant * 2) % 8 == 2:
+					color = seam
+				elif y == 12 and x in [4, 12]:
+					color = rim
+			img.set_pixel(x, y, color)
+
+
 static func _surface_highlight(img: Image, v: int, accent: String) -> void:
 	var tint := Color(accent)
 	for i in range(1, 15):
@@ -93,7 +121,9 @@ static func cell(T: Dictionary, th: String, kind: String, v: int, depth: int, fl
 	if _cache.has(key):
 		return _cache[key]
 	var img: Image = _variant(T, th, kind, v).duplicate()
-	if visuals != th:
+	if visuals == "rooftops":
+		_zinc(img, kind, v)
+	elif visuals != th:
 		_material(img, visuals)
 	if depth == 0 and kind in ["top", "brick"]:
 		_surface_highlight(img, v, Art.scene_accent(visuals))
@@ -291,7 +321,9 @@ static func plat(T: Dictionary, th: String, l: bool, r: bool, visual_theme := ""
 	if _cache.has(key):
 		return _cache[key]
 	var img: Image = T[th + "_plat"].duplicate()
-	if visuals != th:
+	if visuals == "rooftops":
+		_zinc(img, "walkway", 0)
+	elif visuals != th:
 		_material(img, visuals)
 	if img.get_height() > 1:
 		_surface_highlight(img, 1, Art.scene_accent(visuals))

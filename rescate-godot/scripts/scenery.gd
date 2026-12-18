@@ -39,8 +39,8 @@ static func _make_sky(theme: String, height := H) -> Image:
 	var cols: Array
 	match theme:
 		"forest": cols = ["#244f9e", "#3675ba", "#519dce", "#7ec3dc", "#b1e1e6", "#dcf4f0"]
-		"city": cols = ["#121937", "#243058", "#3a4578", "#646797", "#9b81a5", "#d0a5ae"]
-		"rooftops": cols = ["#24254d", "#4b3c70", "#815681", "#bc7487", "#e49a90", "#f4ba94"]
+		"city": cols = ["#272536", "#36313d", "#463941", "#59454a", "#70504f", "#84605a"]
+		"rooftops": cols = ["#1e415c", "#386889", "#5890ac", "#87b4c6", "#abc8ce", "#c9d7d4"]
 		"sewer": cols = ["#122332", "#182d3b", "#243d48", "#315057", "#3e5d5e"]
 		"lab": cols = ["#12172a", "#1d1c37", "#292345", "#343052", "#3c425f", "#2d5b65"]
 		"factory": cols = ["#252c3b", "#394657", "#556070", "#79737a", "#9e887d", "#c2a180"]
@@ -56,7 +56,7 @@ static func _make_sky(theme: String, height := H) -> Image:
 			for x in range((y / 13) % 2 * 19, W, 38):
 				R(img, x, y + 1, 1, 12, "#1d343e")
 	# stars for night skies
-	if theme == "city" or theme == "fortress":
+	if theme == "fortress":
 		for k in 70:
 			var sx := Art.spatial_hash(k, 1, 7) * W / 1000
 			var sy := Art.spatial_hash(k, 2, 7) * (height / 2) / 1000
@@ -254,7 +254,7 @@ static func prop_slots(off: float) -> Array:
 	return out
 
 static func props(img: Image, theme: String, off: float, t: float) -> void:
-	if theme in ["rooftops", "sewer"]:
+	if theme in ["city", "rooftops", "sewer"]:
 		return # These backgrounds already include their own foreground silhouette.
 	var bottom_offset := img.get_height() - H
 	var base := img.get_height() - 16.0

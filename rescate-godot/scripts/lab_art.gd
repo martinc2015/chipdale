@@ -17,6 +17,13 @@ static func back(width: int) -> Dictionary:
 		Art.R(far, i + 41, 15, 36, 2, "#71caca")
 		Art.R(far, i + 12, 112, 96, 4, "#302749")
 	for i in range(12, width - 78, 99):
+		var bay := posmod(floori((i - 12) / 99.0), 6)
+		if bay in [1, 4]:
+			_control_bay(tanks, i, 38 if bay == 1 else 20, bay == 4)
+			continue
+		if bay in [2, 5]:
+			_relay_bay(tanks, i, 20 if bay == 2 else 31)
+			continue
 		var z := 14 + posmod(i / 7, 14)
 		# Glass tanks with dark silhouette, bright liquid level, bottle cap and bubble specks.
 		Art.R(tanks, i + 15, z - 7, 32, 11, "#211b34")
@@ -49,6 +56,41 @@ static func back(width: int) -> Dictionary:
 		{"img": far, "f": 0.13, "y": 0},
 		{"img": tanks, "f": 0.47, "y": 52, "lights": coils},
 	], "near": {"img": front, "f": 0.77, "y": 205}}
+
+static func _control_bay(img: Image, x: int, y: int, cabinet: bool) -> void:
+	Art.R(img, x + 10, y, 68, 10, "#28233e")
+	Art.R(img, x + 16, y + 10, 56, 65, "#23253d")
+	Art.R(img, x + 20, y + 14, 48, 29, "#3d3558")
+	Art.R(img, x + 23, y + 17, 42, 23, "#17313d")
+	Art.R(img, x + 25, y + 19, 38, 19, "#1d4651")
+	for row in 3:
+		var length := 24 - posmod(row * 11, 12)
+		var sy := y + 22 + row * 5
+		Art.R(img, x + 28, sy, length, 1, "#6db6c0")
+	if cabinet:
+		for row in 3:
+			Art.R(img, x + 22, y + 47 + row * 7, 43, 4, "#463b63")
+			Art.R(img, x + 25, y + 48 + row * 7, 12, 1, "#8377a9")
+	else:
+		Art.R(img, x + 10, y + 46, 68, 11, "#4c4070")
+		Art.R(img, x + 10, y + 46, 68, 2, "#7d6da6")
+		for j in 5:
+			var color := "#71caca" if j % 2 == 0 else "#9274b6"
+			Art.R(img, x + 22 + j * 9, y + 50, 4, 2, color)
+
+static func _relay_bay(img: Image, x: int, y: int) -> void:
+	Art.R(img, x + 35, y, 10, 76, "#373451")
+	Art.R(img, x + 38, y, 2, 76, "#605780")
+	Art.R(img, x + 39, y + 17, 30, 5, "#54496e")
+	Art.R(img, x + 65, y + 20, 5, 40, "#54496e")
+	for j in 3:
+		var h := 46 - j * 7
+		var sx := x + 10 + j * 19
+		Art.R(img, sx - 1, y + 75 - h, 16, h + 5, "#29253e")
+		Art.R(img, sx + 2, y + 78 - h, 10, h - 2, "#365762")
+		Art.R(img, sx + 4, y + 83 - h, 2, h - 11, "#6c9a9f")
+		Art.R(img, sx, y + 76, 15, 4, "#5b507c")
+	Art.R(img, x + 5, y + 80, 70, 7, "#3a3154")
 
 static func _art_coil_cap(img: Image, x: int, y: int) -> void:
 	Art.R(img, x - 5, y - 2, 11, 5, "#b788dc")

@@ -358,109 +358,121 @@ static func _forest() -> Dictionary:
 	}
 
 static func _city() -> Dictionary:
-	var far := _layer(160)
-	var fpal := {"body": C("#28305a"), "lit": C("#323c6c"), "shade": C("#222850"), "roof": C("#3a4676")}
-	var lights := []
-	var x := 0.0
-	var k := 0
-	while x < LW:
-		var w := 18.0 + _hash(k, 41) % 26
-		var top := 36.0 + _hash(k, 42) % 60
-		_building(far, x, w, top, 160, fpal, [C("#c8a860"), C("#e0c080"), C("#28305a"), C("#2e3864")], 90, k)
-		if _hash(k, 43) < 300:
-			_rect(far, x + w / 2.0, top - 12, 1, 10, C("#3a4676"))
-			lights.append([x + w / 2.0, top - 13, "blink", 0.74])
-		x += w + 2 + _hash(k, 44) % 6
-		k += 1
-	_rect(far, 0, 128, LW, 32, fpal["body"])
-	var mid := _layer(140)
-	var mpal := {"body": C("#3c4878"), "lit": C("#56649c"), "shade": C("#2e3862"), "roof": C("#4c5a8e")}
-	x = 10.0
-	k = 0
-	while x < LW - 30:
-		var w := 40.0 + _hash(k, 51) % 30
-		var top := 50.0 + _hash(k, 52) % 40
-		_building(mid, x, w, top, 140, mpal, [C("#ffd880"), C("#fff0b0"), C("#232a50"), C("#3a4678")], 330, k + 100)
-		_rect(mid, x - 1, top - 3, w + 2, 1, C("#1c1424"))
-		match _hash(k, 53) % 3:
-			0:
-				# water tank on legs
-				var tx := x + w * 0.6
-				_rect(mid, tx, top - 8, 1, 6, C("#2a2030")); _rect(mid, tx + 9, top - 8, 1, 6, C("#2a2030"))
-				_rect(mid, tx - 1, top - 20, 12, 12, C("#6a4a3a")); _rect(mid, tx - 1, top - 20, 2, 12, C("#8a6a4a"))
-				_rect(mid, tx - 2, top - 22, 14, 2, C("#4a3028")); _rect(mid, tx + 4, top - 25, 4, 3, C("#4a3028"))
-			1:
-				# neon sign with a soft glow
-				var nx := x + 6
-				var ny := top + 10
-				var nc: String = ["#ff5a8a", "#5af0ff", "#ffd040"][_hash(k, 54) % 3]
-				put(mid, glow(14, nc, 0.3), nx + 10 - 14, ny + 3 - 14)
-				_rect(mid, nx, ny, 22, 7, C("#1a1430")); _rect(mid, nx + 2, ny + 2, 18, 3, C(nc))
-				_rect(mid, nx + 2, ny + 2, 18, 1, C("#ffffff").lerp(C(nc), 0.4))
-			_:
-				_rect(mid, x + 6, top - 6, 10, 6, C("#5a6890")); _rect(mid, x + 6, top - 6, 10, 1, C("#7a88b0"))
-		x += w + 18 + _hash(k, 55) % 30
-		k += 1
-	_rect(mid, 0, 112, LW, 28, mpal["shade"])
-	var near := _layer(80)
-	for i in 5:
-		var lx := 40.0 + i * LW / 5.0
-		put(near, glow(24, "#ffe0a0", 0.32), lx + 4 - 24, 8 - 24 + 4)
-		_rect(near, lx, 8, 3, 72, C("#1e2236")); _rect(near, lx, 8, 1, 72, C("#3a4060"))
-		_rect(near, lx - 2, 4, 10, 4, C("#1e2236")); _rect(near, lx, 8, 7, 2, C("#ffe8a0"))
-		_rect(near, lx - 3, 74, 9, 6, C("#1e2236"))
-	_rect(near, 0, 62, LW, 2, C("#1a1e30"))
-	for i in range(0, LW, 8):
-		_rect(near, i, 62, 1, 18, C("#1a1e30"))
+	# Street-level loading bays, shutters and painted signs.
+	var walls := _layer(170)
+	var near := _layer(66)
+	for k in range(0, LW, 128):
+		var bay := floori(k / 128.0)
+		var wall: Color = [C("#484048"), C("#364650"), C("#504042")][bay % 3]
+		var trim: Color = [C("#78564b"), C("#4f6872"), C("#805f52")][bay % 3]
+		var ink: Color = [C("#c78a59"), C("#70aaa0"), C("#ad9860")][bay % 3]
+		var top := 19 + _hash(k, 205) % 27
+		_rect(walls, k + 1, top, 124, 170 - top, wall)
+		_rect(walls, k + 1, top, 124, 3, trim)
+		for row in range(top + 10, 158, 10):
+			_rect(walls, k + 4, row, 118, 1, C("#2d3039"))
+			for joint in range(8 + floori(row / 10.0) % 2 * 10, 116, 20):
+				_rect(walls, k + joint, row - 3, 1, 3, C("#32333b"))
+		_rect(walls, k + 109, top + 4, 4, 152 - top, C("#282b34"))
+		_rect(walls, k + 109, top + 4, 1, 152 - top, trim)
+		_rect(walls, k + 13, 70, 79, 48, C("#22262f"))
+		_rect(walls, k + 17, 74, 70, 40, C("#454a50"))
+		for y in range(75, 114, 4):
+			_rect(walls, k + 18, y, 68, 1, C("#616368"))
+		_rect(walls, k + 14, 115, 75, 3, trim)
+		_rect(walls, k + 26, 59, 50, 10, C("#27262e"))
+		_rect(walls, k + 29, 61, 44, 6, ink.darkened(0.45))
+		for z in [32, 40, 49, 62, 67]:
+			_rect(walls, k + z, 62, 3, 3, ink)
+		if bay % 2 == 0:
+			_rect(walls, k + 95, 92, 10, 25, C("#262730"))
+			_rect(walls, k + 97, 97, 6, 1, trim)
+		else:
+			for y in [92, 97, 102]:
+				_rect(walls, k + 94, y, 12, 2, trim)
+		put_center(near, glow(17, "#e6bc80", 0.25), k + 13, 13)
+		_rect(near, k + 8, 9, 10, 3, C("#25262d"))
+		_rect(near, k + 10, 12, 6, 2, C("#d6ad7d"))
+		if bay % 3 != 1:
+			for z in [17, 25, 33]:
+				_rect(near, k + z, 48, 2, 10, C("#2c3036"))
+				_rect(near, k + z, 48, 2, 2, C("#a28a58"))
+	_rect(near, 0, 58, LW, 8, C("#292a32"))
+	_rect(near, 0, 58, LW, 1, C("#5b5150"))
 	return {
-		"sky_body": ["moon", 72, 42],
-		"layers": [
-			{"img": _clouds([C("#262c52"), C("#323a66"), C("#4a5488")], 4, 0.9, 60), "f": 0.05, "y": 14, "drift": 3.0},
-			{"img": far, "f": 0.12, "y": 64, "lights": lights},
-			{"haze": _haze("#b08aa8", 70, 0.6), "y": 134},
-			{"img": mid, "f": 0.3, "y": 84},
-		],
-		"near": {"img": near, "f": 0.7, "y": H - 80},
+		"sky_body": [],
+		"layers": [{"img": walls, "f": 0.46, "y": 42, "tall_anchor": 0.73}],
+		"near": {"img": near, "f": 0.72, "y": H - 66},
 	}
 
 static func _rooftops() -> Dictionary:
-	# Golden hour above the roofs, instead of repeating the street at night.
-	var far := _layer(154)
-	var far_pal := {"body": C("#49355f"), "lit": C("#634376"), "shade": C("#37294f"), "roof": C("#7a5484")}
+	# Daylight above cloud banks; tanks and antennas stand in for street facades.
+	var far := _layer(116)
+	var pal := {"body": C("#405a76"), "lit": C("#54728a"), "shade": C("#344a64"), "roof": C("#687e90")}
 	var x := 0.0
 	var i := 0
 	while x < LW:
-		var w := 22.0 + _hash(i, 201) % 30
-		var top := 26.0 + _hash(i, 202) % 72
-		_building(far, x, w, top, 154, far_pal, [C("#c99096"), C("#f0ba99"), C("#78567e"), C("#593b68")], 180, 450 + i)
-		x += w + 4
+		var w := 16.0 + _hash(i, 202) % 25
+		var top := 30.0 + _hash(i, 203) % 53
+		_building(far, x, w, top, 116, pal, [C("#a5a688"), C("#b0b6a6"), C("#435b70"), C("#60788b")], 95, i + 310)
+		x += w + 5
 		i += 1
-	_rect(far, 0, 129, LW, 25, C("#49355f"))
-	var mid := _layer(94)
-	var mid_pal := {"body": C("#3b2b4d"), "lit": C("#594062"), "shade": C("#30233e"), "roof": C("#79516e")}
-	for k in range(0, LW, 96):
-		var y := 24.0 + _hash(k, 207) % 25
-		_building(mid, k + 7, 72, y, 94, mid_pal, [C("#f0b279"), C("#ffc999"), C("#6e4c70"), C("#4e3457")], 260, k)
-		_rect(mid, k + 4, y - 2, 78, 2, C("#b47d8a"))
-		_rect(mid, k + 51, y - 23, 1, 21, C("#5a4260"))
-		_rect(mid, k + 44, y - 20, 16, 1, C("#896476"))
-		_rect(mid, k + 55, y - 29, 1, 8, C("#9d7485"))
-	_rect(mid, 0, 78, LW, 16, C("#30233e"))
-	var near := _layer(40)
-	_rect(near, 0, 22, LW, 18, C("#211b34"))
-	_rect(near, 0, 22, LW, 1, C("#674658"))
-	for k in range(0, LW, 32):
-		_rect(near, k, 12, 2, 16, C("#2b213d"))
-		_rect(near, k, 12, 32, 1, C("#4b354d"))
+	_rect(far, 0, 98, LW, 18, C("#405a76"))
+	var roofs := _layer(130)
+	var dark := C("#293648")
+	var shadow := C("#3b4a5e")
+	var edge := C("#64807c")
+	for k in range(0, LW, 128):
+		var variant := floori(k / 128.0) % 3
+		var t := 18 + _hash(k, 208) % 22
+		var bx := k + 33
+		match variant:
+			0:
+				_rect(roofs, bx, t + 31, 3, 78 - t, dark)
+				_rect(roofs, bx + 40, t + 31, 3, 78 - t, dark)
+				for d in 34:
+					_rect(roofs, bx + 4 + d, t + 35 + d * 0.72, 2, 2, shadow)
+					_rect(roofs, bx + 4 + d, t + 60 - d * 0.72, 2, 2, shadow)
+				_ell(roofs, bx + 21, t + 32, 24, 7, dark)
+				_rect(roofs, bx - 3, t + 7, 48, 25, shadow)
+				for z in range(0, 46, 6):
+					_rect(roofs, bx - 2 + z, t + 8, 1, 22, C("#455869"))
+				for y in [13, 25]:
+					_rect(roofs, bx - 4, t + y, 50, 2, dark)
+				_ell(roofs, bx + 21, t + 7, 24, 7, edge)
+				_rect(roofs, bx + 17, t - 1, 9, 4, shadow)
+			1:
+				_rect(roofs, bx + 13, t - 12, 2, 119 - t, dark)
+				for a in [0, 9, 22]:
+					_rect(roofs, bx - 1, t + a, 31, 1, shadow)
+					_rect(roofs, bx + a, t + a - 5, 1, 8, dark)
+				_rect(roofs, bx + 14, t - 13, 2, 2, C("#c48970"))
+				_rect(roofs, bx + 25, 91, 32, 14, shadow)
+				for f in range(29, 53, 4):
+					_rect(roofs, bx + f, 96, 2, 6, edge.darkened(0.25))
+			_:
+				_rect(roofs, bx + 6, 72, 29, 33, shadow)
+				_rect(roofs, bx + 6, 72, 29, 2, edge)
+				_rect(roofs, bx + 21, 59, 8, 15, dark)
+				_rect(roofs, bx + 17, 58, 16, 3, shadow)
+				_rect(roofs, bx - 14, 79, 19, 26, dark)
+				_rect(roofs, bx - 15, 79, 21, 2, edge)
+		_rect(roofs, k + 9, 104, 109, 3, dark)
+		_rect(roofs, k + 13, 104, 102, 1, edge)
+	var near := _layer(18)
+	_rect(near, 0, 16, LW, 2, dark)
+	for k in range(0, LW, 24):
+		_rect(near, k, 10, 1, 8, dark)
+		_rect(near, k, 10, 24, 1, shadow)
 	return {
-		"sky_body": ["sun", 285, 71],
+		"sky_body": [],
 		"layers": [
-			{"img": _clouds([C("#73558a"), C("#aa698d"), C("#e5a391")], 5, 0.83, 212), "f": 0.035, "y": 18, "drift": 1.8},
-			{"img": far, "f": 0.13, "y": 70},
-			{"haze": _haze("#f3ab8a", 48, 0.45), "y": 124},
-			{"img": mid, "f": 0.32, "y": 130},
+			{"img": far, "f": 0.11, "y": 108, "tall_anchor": 0.71},
+			{"haze": _haze("#a9bdc0", 51, 0.42), "y": 134},
+			{"img": _clouds([C("#8ca5af"), C("#b3c5c5"), C("#cbd4c9")], 7, 1.6, 181), "f": 0.16, "y": 109, "tall_anchor": 0.63},
+			{"img": roofs, "f": 0.43, "y": 83, "tall_anchor": 0.82},
 		],
-		"near": {"img": near, "f": 0.69, "y": H - 40},
+		"near": {"img": near, "f": 0.67, "y": H - 18},
 	}
 
 
@@ -476,6 +488,19 @@ static func _sewer() -> Dictionary:
 			_rect(far, x + offset + 1, row + 1, 23, 1, C("#304952"))
 	for k in range(0, LW, 128):
 		var x := k + 64
+		if floori(k / 128.0) % 3 == 1:
+			_rect(far, k + 12, 24, 104, 112, C("#344b52"))
+			_rect(far, k + 17, 29, 94, 107, C("#213741"))
+			_rect(far, k + 19, 35, 91, 3, C("#526862"))
+			for q in [38, 76]:
+				_rect(far, k + q, 55, 13, 80, C("#2d474d"))
+				_rect(far, k + q + 2, 55, 3, 80, C("#57716a"))
+				_rect(far, k + q - 2, 91, 17, 4, C("#647f72"))
+			_ell(far, x, 75, 13, 12, C("#57716a"))
+			_ell(far, x, 75, 9, 8, C("#23383e"))
+			_rect(far, x - 9, 74, 18, 2, C("#57716a"))
+			_rect(far, x - 1, 66, 2, 18, C("#57716a"))
+			continue
 		# Nested half-vaults: crown, brick face, recessed passage.
 		for y in range(8, 143):
 			var dy := minf(0.0, (y - 66.0) / 58.0)
@@ -694,7 +719,7 @@ static func _clocktower() -> Dictionary:
 		_rect(far, 0, y, LW, 1, C("#364f54"))
 	var mid := _layer(195)
 	var dials := []
-	for x in [164, 548]:
+	for x in [164]:
 		var cy := 81
 		_rect(mid, x - 1, cy + 35, 3, 79, C("#795e47"))
 		_ell(mid, x, cy + 111, 7, 9, C("#9c7448"))
@@ -721,6 +746,24 @@ static func _clocktower() -> Dictionary:
 		_rect(mid, x - r + 4, y - 3, r * 2 - 8, 6, C("#665a4e"))
 		_rect(mid, x - 3, y - r + 4, 6, r * 2 - 8, C("#665a4e"))
 		_ell(mid, x, y, 5, 5, C("#be955f"))
+	# The entrance hoist and the later counterweights break up the corridor.
+	for beam in [[22, 32, 38, 88], [480, 56, 148, 122]]:
+		var bx: int = beam[0]
+		var by: int = beam[1]
+		var bw: int = beam[2]
+		var bottom: int = beam[3]
+		_rect(mid, bx, by, bw, 6, C("#465452"))
+		_rect(mid, bx, by, bw, 1, C("#767260"))
+		_rect(mid, bx + 2, by + 6, 4, bottom - by, C("#2d4347"))
+		_rect(mid, bx + bw - 6, by + 6, 4, bottom - by, C("#2d4347"))
+	for weight in [[39, 45, 58], [510, 69, 99], [550, 69, 83], [590, 69, 109]]:
+		var wx: int = weight[0]
+		var wy: int = weight[1]
+		var row: int = weight[2]
+		_rect(mid, wx - 1, wy, 3, row - wy, C("#586160"))
+		_rect(mid, wx - 7, row, 15, 24, C("#504840"))
+		_rect(mid, wx - 6, row + 2, 12, 3, C("#8e7856"))
+		_rect(mid, wx - 5, row + 8, 2, 13, C("#6d5a4b"))
 	var near := _layer(24)
 	_rect(near, 0, 22, LW, 2, C("#172b38"))
 	return {
