@@ -225,7 +225,9 @@ var num_players := 1
 var menu_sel := 0
 var title_menu_hit := Rect2()
 var title_controls_hit := Rect2()
+var title_options_top := 0.0
 var controls_back_hit := Rect2()
+var level_pointer_cards: Array[Rect2] = []
 var intro_t := 0.0
 # story scenes: a list of panels shown with typed text; story_done runs when they end
 var story_enabled := true
@@ -316,8 +318,7 @@ const LAB_ORB_WINDUP := 0.44
 const LAB_ORB_RECOVERY := 0.68
 
 func _ready() -> void:
-	# keyboard/gamepad only: the mouse cursor stays visible and free to move,
-	# but it is never used for gameplay or menu input (no pointer picking anywhere)
+	# Pointer input is limited to menu actions; gameplay keeps its existing controls.
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Input.joy_connection_changed.connect(on_joy_connection_changed)
 	fxr.randomize()
@@ -434,11 +435,25 @@ func _input(event: InputEvent) -> void:
 				just[code] = false
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var pointer := view.to_local(event.position)
-		if state == "menu" and title_controls_hit.has_point(pointer):
+		var title_row := title_pointer_row(pointer) if state == "menu" and not web_touch_enabled else -1
+		if title_row in [0, 1, 2]:
+			synth.unlock_music("menu")
+			menu_sel = title_row
+			synth.play("select")
+			menu_activate()
+			get_viewport().set_input_as_handled()
+		elif state == "menu" and title_controls_hit.has_point(pointer):
 			synth.unlock_music("menu")
 			synth.play("select")
 			open_controls()
 			get_viewport().set_input_as_handled()
+		elif state == "levelselect" and not web_touch_enabled:
+			for i in level_pointer_cards.size():
+				if level_pointer_cards[i].has_point(pointer):
+					menu_sel = i
+					activate_selected_level()
+					get_viewport().set_input_as_handled()
+					break
 		elif state == "controls" and controls_back_hit.has_point(pointer):
 			close_controls()
 			get_viewport().set_input_as_handled()
@@ -2330,6 +2345,7 @@ func total_score() -> int:
 # ------------------------------------------------------------------ menus
 # Main-menu rows: vertical position of the first option.
 const MENU_OPTIONS_Y := 69.0
+const DESKTOP_MENU_OPTION_STEP := 12
 const CONTROLS_MENU_ROW := 3
 const TITLE_CRATE_TOP_INSET := 50
 const TITLE_GROUND_HEIGHT := 12
@@ -2355,6 +2371,12 @@ func update_menu() -> void:
 	if pressed(MENU_OK) or (toggle_side and menu_sel == 2):
 		synth.play("select")
 		menu_activate()
+
+func title_pointer_row(pointer: Vector2) -> int:
+	if not title_menu_hit.has_point(pointer) or pointer.y < title_options_top:
+		return -1
+	var row := floori((pointer.y - title_options_top) / DESKTOP_MENU_OPTION_STEP)
+	return row if row < menu_items().size() else -1
 
 func menu_activate() -> void:
 	match menu_sel:
@@ -2426,11 +2448,14 @@ func update_level_select() -> void:
 		go_menu()
 		return
 	if pressed(MENU_OK):
-		if menu_sel + 1 <= unlocked:
-			synth.play("select")
-			start_level(menu_sel, false)
-		else:
-			synth.play("bump")
+		activate_selected_level()
+
+func activate_selected_level() -> void:
+	if menu_sel + 1 <= unlocked:
+		synth.play("select")
+		start_level(menu_sel, false)
+	else:
+		synth.play("bump")
 
 const PAUSE_ITEMS := ["CONTINUAR", "VOLVER AL MENÚ PRINCIPAL"]
 
@@ -3282,7 +3307,7 @@ func draw_options(items: Array, y: float, sel: int, main_menu := false) -> void:
 	for i in items.size():
 		var col := "#f8d858" if i == sel else "#f8f8f8"
 		var center := frame_width / 2.0
-		var row := y + i * (12 if main_menu else 14)
+		var row := y + i * (DESKTOP_MENU_OPTION_STEP if main_menu else 14)
 		if main_menu:
 			if i == sel:
 				draw_menu_selection(center, row - 1, title_menu_hit.size.x - 10, 11)
@@ -3309,9 +3334,10 @@ func draw_main_menu() -> void:
 	text("LA BELLOTA DE ÁMBAR", frame_width / 2.0, 55 + lift, "#f8e8c0", 1, 1)
 	var menu_y := top + 14
 	var items := menu_items()
-	title_menu_hit = Rect2(layout_offset.x + 112, menu_y + 67, W - 224, items.size() * 12 + 3)
-	title_controls_hit = Rect2(title_menu_hit.position.x, menu_y + MENU_OPTIONS_Y + CONTROLS_MENU_ROW * 12 - 2,
-		title_menu_hit.size.x, 12)
+	title_menu_hit = Rect2(layout_offset.x + 112, menu_y + 67, W - 224, items.size() * DESKTOP_MENU_OPTION_STEP + 3)
+	title_options_top = menu_y + MENU_OPTIONS_Y - 2
+	title_controls_hit = Rect2(title_menu_hit.position.x, title_options_top + CONTROLS_MENU_ROW * DESKTOP_MENU_OPTION_STEP,
+		title_menu_hit.size.x, DESKTOP_MENU_OPTION_STEP)
 	draw_panel(title_menu_hit.position.x, title_menu_hit.position.y, title_menu_hit.size.x, title_menu_hit.size.y)
 	draw_options(items, menu_y + MENU_OPTIONS_Y, menu_sel, true)
 	draw_main_menu_footer()
@@ -3473,11 +3499,13 @@ func draw_level_select() -> void:
 	var first_x := panel_x + (panel_width - (4 * step + cell_width)) / 2
 	draw_panel(panel_x, top + 24, panel_width, 160)
 	text("NIVELES" if phone_view_active else "SELECCION DE NIVEL", frame_width / 2.0, top + 31 if phone_view_active else top + 34, "#f8d858", 2 if phone_view_active else 1, 1)
+	level_pointer_cards.clear()
 	for i in GameData.LEVELS.size():
 		var cx := first_x + (i % 5) * step
 		var center := cx + cell_width / 2
 		var cy := top + 56 + int(i / 5) * 56
 		var locked := i + 1 > unlocked
+		level_pointer_cards.append(Rect2(cx - 2, cy - 2, cell_width + 4, 44))
 		Art.R(fb, cx - 2, cy - 2, cell_width + 4, 44, "#f8d858" if i == menu_sel else "#8c78d0")
 		Art.R(fb, cx, cy, cell_width, 40, "#2a2a3a" if locked else "#483080")
 		text("%d" % (i + 1), center, cy + 6, "#a8a8b8" if locked else "#f8f8f8", 2, 1)

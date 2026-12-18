@@ -141,7 +141,10 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 
 controls.addEventListener('click', (event) => {
 	const button = event.target.closest('button');
-	if (button && event.detail === 0 && !button.classList.contains('is-held')) {
+	// Pointer taps already go through pointerdown/pointerup. Some Chromium
+	// touch clicks also have detail=0; the fallback is only for keyboard/AT.
+	const pointerClick = event.pointerType || event.sourceCapabilities?.firesTouchEvents;
+	if (button && event.detail === 0 && !pointerClick && !button.classList.contains('is-held')) {
 		sendControl(button.dataset.control, true);
 		sendControl(button.dataset.control, false);
 	}

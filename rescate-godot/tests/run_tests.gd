@@ -560,26 +560,41 @@ func run() -> void:
 	var lila_idle: Image = m.S["hero2_idle_r"]
 	check("biker vests leave the arms bare", nico_idle.get_pixel(15, 16).to_html(false) == "70708c" and lila_idle.get_pixel(15, 16).to_html(false) == "ac8448")
 	check("menu starts on JUGAR", m.menu_sel == 0 and m.menu_items()[0] == "JUGAR")
-	# the cursor stays visible, but pointer events must not move or activate menu rows
+	# Desktop clicks use the visible rows; hover does not change keyboard selection.
 	m.menu_sel = 1
 	var mm := InputEventMouseMotion.new()
 	mm.position = Vector2(192, 85)
 	m._input(mm)
+	check("mouse hover does not change the selection", m.menu_sel == 1 and m.state == "menu")
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_LEFT
 	mb.pressed = true
-	mb.position = Vector2(192, 85)
+	mb.position = Vector2(192, 97)
 	m._input(mb)
-	check("mouse cannot drive the menu", m.menu_sel == 1 and m.state == "menu")
-	check("mouse cursor is visible (unused by game)", Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "(mode %d)" % Input.mouse_mode)
-	# a click outside the menu panel starts the menu music; one inside does not
+	check("desktop click on NIVELES opens the selector", m.state == "levelselect")
+	m.draw_level_select()
+	mb.position = m.level_pointer_cards[8].get_center()
+	m._input(mb)
+	check("click on a locked level does not start a game", m.state == "levelselect" and m.menu_sel == 8)
+	mb.position = m.level_pointer_cards[0].get_center()
+	m._input(mb)
+	check("click on an unlocked level starts that level", m.state == "intro" and m.level_index == 0)
+	m.go_menu()
+	mb.position = Vector2(192, 85)
+	m.web_touch_enabled = true
+	m._input(mb)
+	check("touch layouts still use the virtual controls to start", m.state == "menu")
+	m.web_touch_enabled = false
+	m._input(mb)
+	check("desktop click on JUGAR starts a fresh game", m.state == "intro" and m.level_index == 0)
+	m.go_menu()
+	check("mouse cursor remains visible", Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
+	mb.position = Vector2(192, 111)
+	var muted_before: bool = m.synth.muted
+	m._input(mb)
+	check("desktop click on SONIDO toggles sound without leaving the menu", m.state == "menu" and m.synth.muted != muted_before)
+	m._input(mb)
 	m.synth.stop_music()
-	var mb_in := InputEventMouseButton.new()
-	mb_in.button_index = MOUSE_BUTTON_LEFT
-	mb_in.pressed = true
-	mb_in.position = Vector2(192, 100)
-	m._input(mb_in)
-	check("click inside panel does not start music", m.synth.current_music != "menu")
 	var mb_out := InputEventMouseButton.new()
 	mb_out.button_index = MOUSE_BUTTON_LEFT
 	mb_out.pressed = true
@@ -799,6 +814,15 @@ func laboratory_checks() -> void:
 	Art.draw_parallax(lab_scene, "lab", 97.0, 0.25)
 	Art.draw_parallax(workshop_scene, "factory", 97.0, 0.25)
 	check("Laboratory renders indoors with its own parallax art", lab_scene.get_data() != workshop_scene.get_data())
+	start(1, 8)
+	var player = m.game.players[0]
+	for tick in 210:
+		m.tick(false)
+	check("first 3.5 seconds in the Laboratory are safe at idle without spawn invulnerability",
+		m.state == "playing" and player.lives == player.max_lives and not player.dead
+		and player.invuln <= 0.0 and m.game.enemies.filter(func(e): return e.type == "beetle").size()
+			== lab.enemies.filter(func(e): return e.type == "beetle").size())
+
 
 func life_reserve_checks() -> void:
 	start(1)
