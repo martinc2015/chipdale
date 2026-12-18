@@ -775,13 +775,34 @@ static func _clocktower() -> Dictionary:
 		"near": {"img": near, "f": 0.70, "y": H - 24},
 	}
 
+# Static, low-contrast bolts and rain, baked into the parallax strip once.
+static func _fortress_storm() -> Image:
+	var storm := _layer(132)
+	var clouds := _clouds([C("#152137"), C("#23324c"), C("#3f506a")], 8, 1.55, 640)
+	storm.blit_rect(clouds, Rect2i(Vector2i.ZERO, clouds.get_size()), Vector2i.ZERO)
+	for i in 190:
+		var x := _hash(i, 641) % LW
+		var y := 20 + _hash(i, 642) % 102
+		var length := 4 + _hash(i, 643) % 6
+		var rain := Color(0.48, 0.65, 0.78, 0.26 if i % 3 else 0.44)
+		_line(storm, x, y, x - 3, y + length, rain)
+	for x in [175, 615]:
+		var shift := 7 if x > 300 else 0
+		var ink := C("#92b8d7")
+		_line(storm, x + 7, 26 + shift, x - 4, 50 + shift, ink)
+		_line(storm, x - 4, 50 + shift, x + 8, 49 + shift, ink)
+		_line(storm, x + 8, 49 + shift, x - 6, 78 + shift, ink)
+		_line(storm, x + 1, 60 + shift, x - 14, 63 + shift, C("#678dac"))
+	return storm
+
+
 static func _fortress() -> Dictionary:
 	var far := _layer(170)
 	var hs := PackedFloat32Array()
 	hs.resize(LW)
 	for x in LW:
 		hs[x] = 70.0 + _wave(x, [[14, 2, 0.0], [8, 5, 1.0], [3, 13, 2.2]])
-	_ridge(far, hs, [C("#24101e"), C("#2a1424"), C("#341a2e"), C("#422238"), C("#5a2e48")], 8, 20)
+	_ridge(far, hs, [C("#111f36"), C("#192941"), C("#22354e"), C("#2c405b"), C("#394f68")], 8, 20)
 	var lights := []
 	# distant castle towers
 	for k in 4:
@@ -790,30 +811,30 @@ static func _fortress() -> Dictionary:
 		for t in [[-26, 50, 12], [0, 74, 16], [26, 56, 12]]:
 			var tx: float = cx + t[0] - t[2] / 2.0
 			var top: float = base - t[1]
-			_rect(far, tx, top, t[2], base - top, C("#301626"))
-			_rect(far, tx, top, 1, base - top, C("#40203a"))
+			_rect(far, tx, top, t[2], base - top, C("#1b273d"))
+			_rect(far, tx, top, 1, base - top, C("#2a3a52"))
 			for r in 10:
-				_rect(far, tx - 2 + r * 0.5, top - 10 + r, t[2] + 4 - r, 1, C("#2a1222"))
-			_rect(far, tx + t[2] / 2.0, top - 18, 1, 8, C("#2a1222"))
+				_rect(far, tx - 2 + r * 0.5, top - 10 + r, t[2] + 4 - r, 1, C("#141f32"))
+			_rect(far, tx + t[2] / 2.0, top - 18, 1, 8, C("#141f32"))
 			_rect(far, tx + t[2] / 2.0 + 1, top - 18, 5, 3, C("#a02030"))
 			_rect(far, tx + t[2] / 2.0 - 1, top + 14, 3, 4, C("#f0a040"))
 	var mid := _layer(130)
-	var wb := C("#4a2440")
+	var wb := C("#26344d")
 	var top := 70.0
 	_rect(mid, 0, top, LW, 130 - top, wb)
-	_rect(mid, 0, top, LW, 2, C("#6a3458"))
+	_rect(mid, 0, top, LW, 2, C("#4a5a74"))
 	for x in range(0, LW, 12):
-		_rect(mid, x, top - 7, 7, 7, wb); _rect(mid, x, top - 7, 7, 1, C("#6a3458")); _rect(mid, x + 6, top - 7, 1, 7, C("#2e1428"))
+		_rect(mid, x, top - 7, 7, 7, wb); _rect(mid, x, top - 7, 7, 1, C("#4a5a74")); _rect(mid, x + 6, top - 7, 1, 7, C("#131d2e"))
 	for y in range(int(top) + 8, 130, 8):
 		var off := 0 if (y / 8) % 2 == 0 else 8
-		_rect(mid, 0, y, LW, 1, C("#3a1a34"))
+		_rect(mid, 0, y, LW, 1, C("#1c293f"))
 		for x in range(off, LW, 16):
-			_rect(mid, x, y - 7, 1, 7, C("#3a1a34"))
+			_rect(mid, x, y - 7, 1, 7, C("#1c293f"))
 	for k in 4:
 		var tx := 30.0 + k * LW / 4.0
-		_rect(mid, tx, 20, 40, 110, C("#552a4a")); _rect(mid, tx, 20, 2, 110, C("#74406a")); _rect(mid, tx + 36, 20, 4, 110, C("#341a30"))
+		_rect(mid, tx, 20, 40, 110, C("#303e58")); _rect(mid, tx, 20, 2, 110, C("#53647d")); _rect(mid, tx + 36, 20, 4, 110, C("#1b293d"))
 		for x in range(int(tx) - 2, int(tx) + 42, 8):
-			_rect(mid, x, 13, 5, 7, C("#552a4a")); _rect(mid, x, 13, 5, 1, C("#74406a"))
+			_rect(mid, x, 13, 5, 7, C("#303e58")); _rect(mid, x, 13, 5, 1, C("#53647d"))
 		_ell(mid, tx + 20, 50, 6, 8, C("#1a0a14")); _rect(mid, tx + 14, 50, 12, 14, C("#1a0a14"))
 		_ell(mid, tx + 20, 51, 4, 6, C("#ff9a48")); _rect(mid, tx + 16, 51, 8, 12, C("#ff9a48")); _rect(mid, tx + 16, 57, 8, 1, C("#c86030"))
 		# banner
@@ -826,16 +847,16 @@ static func _fortress() -> Dictionary:
 		lights.append([tx + 106, 78, "torch", 0.3])
 		_rect(mid, tx + 104, 82, 4, 8, C("#3a2a2a"))
 	var near := _layer(60)
-	_rect(near, 0, 30, LW, 2, C("#140810")); _rect(near, 0, 50, LW, 10, C("#140810"))
+	_rect(near, 0, 30, LW, 2, C("#111724")); _rect(near, 0, 50, LW, 10, C("#111724"))
 	for x in range(0, LW, 9):
-		_rect(near, x, 22, 2, 30, C("#140810"))
-		_rect(near, x - 1, 22, 4, 2, C("#140810")); _px(near, x, 20, C("#140810")); _px(near, x + 1, 21, C("#140810"))
+		_rect(near, x, 22, 2, 30, C("#111724"))
+		_rect(near, x - 1, 22, 4, 2, C("#111724")); _px(near, x, 20, C("#111724")); _px(near, x + 1, 21, C("#111724"))
 	return {
-		"sky_body": ["blood_moon", 300, 48],
+		"sky_body": [],
 		"layers": [
-			{"img": _clouds([C("#3a1228"), C("#4a1830"), C("#6a2a44")], 4, 1.0, 120), "f": 0.05, "y": 18, "drift": 4.0},
+			{"img": _fortress_storm(), "f": 0.08, "y": 4, "drift": 2.0},
 			{"img": far, "f": 0.12, "y": 54, "lights": []},
-			{"haze": _haze("#84304a", 60, 0.55), "y": 140},
+			{"haze": _haze("#44677e", 60, 0.32), "y": 140},
 			{"img": mid, "f": 0.3, "y": 94, "lights": lights},
 		],
 		"near": {"img": near, "f": 0.68, "y": H - 60},

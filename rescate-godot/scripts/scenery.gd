@@ -47,6 +47,7 @@ static func _make_sky(theme: String, height := H) -> Image:
 		"mountain": cols = ["#2c52a0", "#476eba", "#6c96d7", "#a1c7f2", "#d2e9fb", "#f4fbff"]
 		"clocktower": cols = ["#141d2d", "#1b2f42", "#29454c", "#3d5651", "#586855", "#7d6748"]
 		"volcano": cols = ["#1d1028", "#3b1a35", "#69273e", "#a43c3b", "#de653d", "#ffaf61"]
+		"fortress": cols = ["#0e162a", "#182741", "#2b3c57", "#3d536e", "#536f86", "#6c8c9b"]
 		_: cols = ["#170c25", "#27143a", "#48224f", "#673252", "#87405c", "#b7604a"]
 	var img := Art.dithered_gradient(Vector2i(W, height), cols)
 	if theme == "sewer":
@@ -55,12 +56,6 @@ static func _make_sky(theme: String, height := H) -> Image:
 			R(img, 0, y, W, 1, "#1b303b")
 			for x in range((y / 13) % 2 * 19, W, 38):
 				R(img, x, y + 1, 1, 12, "#1d343e")
-	# stars for night skies
-	if theme == "fortress":
-		for k in 70:
-			var sx := Art.spatial_hash(k, 1, 7) * W / 1000
-			var sy := Art.spatial_hash(k, 2, 7) * (height / 2) / 1000
-			img.set_pixel(sx, sy, Color("#f8f0d0") if k % 3 else Color("#a8b0e0"))
 	return img
 
 # ------------------------------------------------------------------ tiles
