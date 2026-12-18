@@ -664,7 +664,7 @@ func enrich_level(g: Game) -> void:
 		for e in [[40, 5], [95, 4], [150, 5]]:
 			g.enemies.append(Enemy.new(e[0] * TILE, e[1] * TILE, "bat"))
 		g.items.append(Item.new(29 * TILE + 2, 7 * TILE, "gem")); g.items.append(Item.new(79 * TILE + 2, 6 * TILE, "gem"))
-	elif th == "factory":
+	elif th == "factory" and lvl["id"] != "sewer":
 		plats = [[35, 9, "h", 64, 45], [85, 8, "v", 40, 35], [140, 8, "h", 72, 50]]
 		for e in [50, 110, 160]:
 			g.enemies.append(Enemy.new(e * TILE, 10 * TILE, "beetle"))
@@ -750,7 +750,7 @@ func ground_row(lvl: Dictionary, tx: int) -> int:
 # Optional upper route: a spring launches you to a long high path with nuts and a gem.
 func add_high_routes(g: Game) -> void:
 	var lvl: Dictionary = g.level
-	if lvl["theme"] in ["volcano", "clocktower"]:
+	if lvl["theme"] in ["volcano", "clocktower"] or lvl["id"] == "sewer":
 		return
 	for f in [0.27, 0.57]:
 		var x0 := int(lvl["width"] * f)
@@ -2741,9 +2741,17 @@ func render_game(g: Game) -> int:
 				break
 		if top >= 0:
 			var py := top * TILE + 8
-			WR(tx * TILE, py, TILE, 4, "#ffb144" if th == "volcano" else "#4a3448")
-			WR(tx * TILE, py + 4, TILE, 6, "#b73b25" if th == "volcano" else "#2e2030")
-			WR(tx * TILE, py + 10, TILE, 400, "#421426" if th == "volcano" else "#160e1c")
+			if visuals == "sewer":
+				# Only dress the drop as flowing water; the collision and fall rules stay unchanged.
+				var ripple := posmod(int(g.time * 14.0) + tx * 7, 12)
+				WR(tx * TILE, py, TILE, 3, "#3b8a8e")
+				WR(tx * TILE, py + 3, TILE, 7, "#24585d")
+				WR(tx * TILE, py + 10, TILE, 400, "#102c35")
+				WR(tx * TILE + ripple, py + 4, 4, 1, "#70b3aa")
+			else:
+				WR(tx * TILE, py, TILE, 4, "#ffb144" if th == "volcano" else "#4a3448")
+				WR(tx * TILE, py + 4, TILE, 6, "#b73b25" if th == "volcano" else "#2e2030")
+				WR(tx * TILE, py + 10, TILE, 400, "#421426" if th == "volcano" else "#160e1c")
 	# tiles: prepared once per level (variants, edges, depth, lips, decorations)
 	if g.tiles == null:
 		g.tiles = TileArt.build_level(lvl, T, S)
